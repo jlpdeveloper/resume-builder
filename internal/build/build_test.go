@@ -380,3 +380,42 @@ func TestSectionItemsIncludeContentAndSource(t *testing.T) {
 		t.Errorf("certification details missing: %+v", certifications[0])
 	}
 }
+
+func TestBuild_RoleManifestPreservesSourceDates(t *testing.T) {
+	dir := t.TempDir()
+	writeBuildYAML(t, dir, "profile.yml",
+		"schema: resume/v1", "kind: profile", "id: p1",
+		"header:", "  name: Alex Example",
+		"employment:", "  - id: acme", "    name: Acme", "    roles:",
+		"      - id: role-1", "        title: Engineer", "        start: '2023'", "        end: '2024-08'",
+	)
+	resumePath := writeBuildYAML(t, dir, "resume.yml",
+		"schema: resume/v1", "kind: resume", "id: r1", "profile: profile.yml",
+		"target:", "  company: Acme", "  role: Engineer",
+		"experience:", "  - company: acme", "    roles: [role-1]",
+	)
+	manifestPath := filepath.Join(dir, "resume.json")
+	result := Build(resumePath, Options{PDFPath: filepath.Join(dir, "resume.pdf"), ManifestPath: manifestPath})
+	if !result.Success {
+		t.Fatalf("build failed: %+v", result)
+	}
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	for _, section := range manifest.Sections {
+		for _, item := range section.Items {
+			if item.Kind == "role" {
+				if item.Details["start"] != "2023" || item.Details["end"] != "2024-08" {
+					t.Fatalf("manifest changed original role dates: %+v", item.Details)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("manifest has no role item")
+}

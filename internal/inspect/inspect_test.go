@@ -125,6 +125,9 @@ func TestRun_HumanAndJSONOutput(t *testing.T) {
 	if !strings.Contains(stdout.String(), "1. Skills") || !strings.Contains(stdout.String(), "inherited") || !strings.Contains(stdout.String(), "profile.yml") || !strings.Contains(stdout.String(), "Phone: 555-0100") || !strings.Contains(stdout.String(), "date_earned: 2023-01") || !strings.Contains(stdout.String(), "Led engineering delivery and production ownership") {
 		t.Errorf("human output omitted order or provenance: %s", stdout.String())
 	}
+	if !strings.Contains(stdout.String(), "Engineer (January 2020–Present)") {
+		t.Errorf("human output did not format ongoing role dates: %s", stdout.String())
+	}
 
 	stdout.Reset()
 	if code := Run([]string{resumePath}, stdout, stderr, true); code != 0 {
@@ -139,6 +142,10 @@ func TestRun_HumanAndJSONOutput(t *testing.T) {
 	}
 	if report.Sections[3].Items[0].Roles[0].Scope != "Led engineering delivery and production ownership" {
 		t.Errorf("JSON report omitted role scope: %+v", report.Sections[3].Items[0].Roles[0])
+	}
+	role := report.Sections[3].Items[0].Roles[0]
+	if role.Start != "2020-01" || role.DateRange != "January 2020–Present" {
+		t.Errorf("JSON inspect should preserve source dates and include their display range: %+v", role)
 	}
 }
 

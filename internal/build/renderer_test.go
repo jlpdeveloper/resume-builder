@@ -435,6 +435,44 @@ func TestRender_TextComponentsDoNotOverlap(t *testing.T) {
 	}
 }
 
+func TestRender_RoleDatesUseReadableConsistentFormatting(t *testing.T) {
+	standard, err := resumeTemplate.Standard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := &resolve.Resolved{
+		Header:   schema.Header{Name: "Alex Example"},
+		Sections: []string{"experience"},
+		Experience: []resolve.ResolvedEmployer{{
+			Name: "Acme",
+			Roles: []resolve.ResolvedRole{
+				{Title: "Ongoing", Start: "2024-08"},
+				{Title: "Mixed month", Start: "2023", End: "2024-08"},
+				{Title: "Mixed year", Start: "2021-11", End: "2023"},
+				{Title: "Malformed", Start: "2024-13"},
+			},
+		}},
+	}
+	result, err := Render(resolved, standard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visibleText := strings.Join(extractPages(t, result.PDF), "\n")
+	for _, want := range []string{
+		"Ongoing · August 2024–Present",
+		"Mixed month · 2023–August 2024",
+		"Mixed year · November 2021–2023",
+		"Malformed · 2024-13–Present",
+	} {
+		if !strings.Contains(visibleText, want) {
+			t.Errorf("PDF text does not contain formatted role dates %q: %s", want, visibleText)
+		}
+	}
+	if got := resolved.Experience[0].Roles[0].Start; got != "2024-08" {
+		t.Errorf("rendering changed the source role date: got %q", got)
+	}
+}
+
 func TestRender_SkillGroupNameHasBreathingRoomBeforeSkills(t *testing.T) {
 	resolved := &resolve.Resolved{
 		Header:   schema.Header{Name: "Ada Lovelace"},

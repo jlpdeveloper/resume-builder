@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jlpdeveloper/resume-builder/internal/datefmt"
 	"github.com/jlpdeveloper/resume-builder/internal/resolve"
 	"github.com/jlpdeveloper/resume-builder/internal/schema"
 	resumeTemplate "github.com/jlpdeveloper/resume-builder/internal/template"
@@ -653,11 +654,8 @@ func (r *renderer) experienceBlock(employer resolve.ResolvedEmployer) itemBlock 
 	keepRoleWithAccomplishment := boolValue(r.template.PageBreaks.KeepRoleWithAccomp, true)
 	for roleIndex, role := range employer.Roles {
 		roleTitle := role.Title
-		if role.Start != "" {
-			roleTitle += " · " + role.Start
-		}
-		if role.End != "" {
-			roleTitle += "–" + role.End
+		if dateRange := datefmt.RoleDateRange(role.Start, role.End); dateRange != "" {
+			roleTitle += " · " + dateRange
 		}
 		roleComponent := r.text(roleTitle, r.bold, fontstyle.Bold, r.roleSize, align.Left, r.template.Indent.Role, r.template.Spacing.RoleGap)
 		var scopeComponents []core.Component

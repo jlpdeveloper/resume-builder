@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jlpdeveloper/resume-builder/internal/datefmt"
 	"github.com/jlpdeveloper/resume-builder/internal/resolve"
 	"github.com/jlpdeveloper/resume-builder/internal/schema"
 	"github.com/jlpdeveloper/resume-builder/internal/validate"
@@ -34,6 +35,7 @@ type Role struct {
 	Title           string   `json:"title"`
 	Start           string   `json:"start"`
 	End             string   `json:"end,omitempty"`
+	DateRange       string   `json:"date_range,omitempty"`
 	Scope           string   `json:"scope,omitempty"`
 	Accomplishments []string `json:"accomplishments,omitempty"`
 	Source          Source   `json:"source"`
@@ -234,6 +236,7 @@ func Inspect(path string) (*Report, error) {
 						Title:           role.Title,
 						Start:           role.Start,
 						End:             role.End,
+						DateRange:       datefmt.RoleDateRange(role.Start, role.End),
 						Scope:           role.Scope,
 						Accomplishments: role.Accomplishments,
 						Source:          sourceForResolved(resolved, role.Source, selectedBy),
@@ -489,11 +492,11 @@ func writeItem(out io.Writer, item Item) {
 		fmt.Fprintf(out, "    %s\n", strings.Join(skills, ", "))
 	}
 	for _, role := range item.Roles {
-		dateRange := role.Start
-		if role.End != "" {
-			dateRange += "–" + role.End
+		fmt.Fprintf(out, "    %s", role.Title)
+		if role.DateRange != "" {
+			fmt.Fprintf(out, " (%s)", role.DateRange)
 		}
-		fmt.Fprintf(out, "    %s (%s) [%s: %s]\n", role.Title, dateRange, role.Source.Kind, role.Source.File)
+		fmt.Fprintf(out, " [%s: %s]\n", role.Source.Kind, role.Source.File)
 		if role.Scope != "" {
 			fmt.Fprintf(out, "      %s\n", role.Scope)
 		}
