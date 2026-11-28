@@ -60,15 +60,17 @@ type Warning struct {
 }
 
 type renderer struct {
-	template                                      schema.Template
-	regular, bold, italic, boldItalic             string
-	textColor, headingColor, linkColor, ruleColor *props.Color
-	nameSize, contactSize, headingSize, roleSize  float64
-	bodySize, footerSize                          float64
-	headingAlign                                  align.Type
-	expectedText                                  []string
-	repeatedFooterName                            string
-	headerLinkRects                               []headerLinkRect
+	template                                    schema.Template
+	regular, bold, italic, boldItalic           string
+	textColor, headingColor, headlineColor      *props.Color
+	linkColor, ruleColor                        *props.Color
+	nameSize, headlineSize, contactSize         float64
+	headingSize, roleSize, bodySize, footerSize float64
+	headlineGap                                 float64
+	headingAlign, headlineAlign                 align.Type
+	expectedText                                []string
+	repeatedFooterName                          string
+	headerLinkRects                             []headerLinkRect
 }
 
 type itemBlock struct {
@@ -366,9 +368,11 @@ func newRenderer(template *schema.Template) *renderer {
 	r.boldItalic = nonEmpty(fonts.BoldIt, r.bold)
 	r.textColor = parseColor(r.template.Colors.Text, &props.Color{Red: 35, Green: 40, Blue: 48})
 	r.headingColor = parseColor(r.template.Colors.Heading, &props.Color{Red: 31, Green: 78, Blue: 121})
+	r.headlineColor = parseColor(r.template.Colors.Headline, r.headingColor)
 	r.linkColor = parseColor(r.template.Colors.Link, &props.Color{Red: 31, Green: 78, Blue: 121})
 	r.ruleColor = parseColor(r.template.Colors.Rule, r.headingColor)
 	r.nameSize = positive(r.template.Sizes.Name, 20)
+	r.headlineSize = positive(r.template.Sizes.Headline, 12)
 	r.contactSize = positive(r.template.Sizes.Contact, 8)
 	r.headingSize = positive(r.template.Sizes.Heading, 12)
 	r.roleSize = positive(r.template.Sizes.RoleTitle, 10)
@@ -380,6 +384,19 @@ func newRenderer(template *schema.Template) *renderer {
 		r.headingAlign = align.Center
 	case "right":
 		r.headingAlign = align.Right
+	}
+	r.headlineAlign = r.headingAlign
+	switch strings.ToLower(r.template.Header.HeadlineAlign) {
+	case "left":
+		r.headlineAlign = align.Left
+	case "center":
+		r.headlineAlign = align.Center
+	case "right":
+		r.headlineAlign = align.Right
+	}
+	r.headlineGap = r.template.Spacing.HeadlineGap
+	if template == nil {
+		r.headlineGap = 1.5
 	}
 	return r
 }
@@ -454,7 +471,15 @@ func isPDFWhitespace(value byte) bool {
 func (r *renderer) renderHeader(m core.Maroto, resolved *resolve.Resolved) {
 	black := &props.Color{Red: 0, Green: 0, Blue: 0}
 	m.AddRows(row.New(13).Add(col.New(12).Add(r.textWithColor(resolved.Header.Name, r.bold, fontstyle.Bold, r.nameSize, align.Left, 0, 0, 0, black))))
-	addHeaderSpacer(m, 1)
+	if strings.TrimSpace(resolved.Headline) != "" {
+		addHeaderSpacer(m, 1)
+		m.AddAutoRow(col.New(12).Add(r.textWithColor(
+			resolved.Headline, r.regular, fontstyle.Normal, r.headlineSize, r.headlineAlign, 0, 0, 0, r.headlineColor,
+		)))
+		addHeaderSpacer(m, r.headlineGap)
+	} else {
+		addHeaderSpacer(m, 1)
+	}
 
 	contact := joinNonEmpty(" · ", resolved.Header.Phone, resolved.Header.Email, resolved.Header.Location)
 	profiles := make([]string, 0, 2+len(resolved.Header.Portfolio))
