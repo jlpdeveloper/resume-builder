@@ -243,9 +243,17 @@ type SkillSel struct {
 
 // ExpSel selects experience items by ID.
 type ExpSel struct {
-	Company string   `yaml:"company"`
-	Roles   []string `yaml:"roles,omitempty"`
-	Bullets []string `yaml:"bullets,omitempty"`
+	Company    string         `yaml:"company"`
+	Roles      []string       `yaml:"roles,omitempty"`
+	Bullets    []string       `yaml:"bullets,omitempty"`
+	RoleScopes []RoleScopeSel `yaml:"roleScopes,omitempty"`
+}
+
+// RoleScopeSel controls a selected profile role's scope in one resume.
+type RoleScopeSel struct {
+	ID           string  `yaml:"id"`
+	IncludeScope *bool   `yaml:"includeScope,omitempty"`
+	Scope        *string `yaml:"scope,omitempty"`
 }
 
 // Ref is a simple reference to a profile item by ID.
