@@ -528,6 +528,66 @@ func TestRender_RoleDatesUseReadableConsistentFormatting(t *testing.T) {
 	}
 }
 
+func TestRender_CompactCertificationsFitNearPageLimit(t *testing.T) {
+	standard, err := resumeTemplate.Standard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	standard.PageBreaks.PageLimit = 1
+	resolved := &resolve.Resolved{
+		Header:   schema.Header{Name: "Alex Example"},
+		Sections: []string{"certifications"},
+		Certs:    make([]schema.Certification, 18),
+	}
+	for i := range resolved.Certs {
+		resolved.Certs[i] = schema.Certification{
+			Name:       fmt.Sprintf("Professional Certification %02d", i+1),
+			Issuer:     fmt.Sprintf("Awarding Organization %02d", i+1),
+			DateEarned: "2020-01",
+			Expiration: "2025-01",
+		}
+	}
+
+	normal, err := Render(resolved, standard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normal.PageCount <= 1 || len(normal.Warnings) != 1 || normal.Warnings[0].Code != "page_limit_exceeded" {
+		t.Fatalf("fixture should exceed its one-page limit without compact rendering: pages=%d warnings=%+v", normal.PageCount, normal.Warnings)
+	}
+	normalTexts := extractTextItems(t, normal.PDF)
+	normalName := findTextItem(t, normalTexts, "Professional Certification 01")
+	normalIssuer := findTextItem(t, normalTexts, "Awarding Organization 01")
+	normalDates := findTextItem(t, normalTexts, "2020-01 · 2025-01")
+	if !(normalName.Y > normalIssuer.Y && normalIssuer.Y > normalDates.Y) {
+		t.Errorf("default certification layout should retain separate issuer and date lines: name=%+v issuer=%+v dates=%+v", normalName, normalIssuer, normalDates)
+	}
+
+	compactTemplate := *standard
+	compact := true
+	compactTemplate.PageBreaks.CompactCertifications = &compact
+	compactResult, err := Render(resolved, &compactTemplate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compactResult.PageCount != 1 || len(compactResult.Warnings) != 0 {
+		t.Fatalf("compact certifications should fit within one page: pages=%d warnings=%+v", compactResult.PageCount, compactResult.Warnings)
+	}
+	texts := extractTextItems(t, compactResult.PDF)
+	previousDetailsY := 0.0
+	for i := range resolved.Certs {
+		name := findTextItem(t, texts, fmt.Sprintf("Professional Certification %02d", i+1))
+		details := findTextItem(t, texts, fmt.Sprintf("Awarding Organization %02d · 2020-01 · 2025-01", i+1))
+		if name.Y <= details.Y {
+			t.Errorf("compact details should remain beneath certification %d: name=%+v details=%+v", i+1, name, details)
+		}
+		if i > 0 && previousDetailsY-details.Y < 8 {
+			t.Errorf("compact certification %d overlaps the previous item: previous y=%v details=%+v", i+1, previousDetailsY, details)
+		}
+		previousDetailsY = details.Y
+	}
+}
+
 func TestEmbeddedFonts_RejectsUnsupportedFamily(t *testing.T) {
 	template, err := resumeTemplate.Standard()
 	if err != nil {

@@ -29,8 +29,22 @@ func TestStandardContainsPresentationSettingsOnly(t *testing.T) {
 	if standard.PageBreaks.PageLimit != 2 {
 		t.Fatalf("expected standard page limit 2, got %d", standard.PageBreaks.PageLimit)
 	}
+	if standard.PageBreaks.CompactCertifications != nil {
+		t.Fatalf("compact certifications should remain disabled by default: %+v", standard.PageBreaks)
+	}
 	if standard.Spacing.Line != 0.6 || standard.Spacing.Section != 6 || standard.Spacing.EntryGap != 3.5 || standard.Spacing.ImpactGap != 0 || standard.Spacing.RoleGap != 1.5 || standard.Spacing.BulletGap != 0.5 {
 		t.Fatalf("unexpected standard spacing settings: %+v", standard.Spacing)
+	}
+}
+
+func TestParseCompactCertificationOption(t *testing.T) {
+	data := []byte("schema: resume/v1\nkind: template\nid: compact\npage:\n  width: 216\n  height: 279\nfonts:\n  regular: ResumeSans\n  bold: ResumeSans\npageBreaks:\n  compactCertifications: true\n")
+	template, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if template.PageBreaks.CompactCertifications == nil || !*template.PageBreaks.CompactCertifications {
+		t.Fatalf("compact certification option was not parsed: %+v", template.PageBreaks)
 	}
 }
 

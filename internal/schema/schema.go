@@ -361,5 +361,6 @@ type FooterLayout struct {
 type PageBreakConfig struct {
 	KeepHeadingWithContent *bool `yaml:"keepHeadingWithContent,omitempty"`
 	KeepRoleWithAccomp     *bool `yaml:"keepRoleWithAccomplishment,omitempty"`
+	CompactCertifications  *bool `yaml:"compactCertifications,omitempty"`
 	PageLimit              int   `yaml:"pageLimit,omitempty"`
 }

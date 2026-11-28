@@ -638,6 +638,7 @@ func (r *renderer) sectionBlocks(section string, resolved *resolve.Resolved) []i
 			blocks = append(blocks, block)
 		}
 	case "certifications":
+		compact := boolValue(r.template.PageBreaks.CompactCertifications, false)
 		for _, cert := range resolved.Certs {
 			var name core.Component
 			if cert.CredentialURL != "" {
@@ -645,12 +646,16 @@ func (r *renderer) sectionBlocks(section string, resolved *resolve.Resolved) []i
 			} else {
 				name = r.text(cert.Name, r.bold, fontstyle.Bold, r.bodySize, align.Left, 0, 0)
 			}
-			block := itemBlock{first: []core.Component{
-				name,
-				r.text(cert.Issuer, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0),
-			}}
-			if detail := joinNonEmpty(" · ", cert.DateEarned, cert.Expiration); detail != "" {
-				block.rest = append(block.rest, []core.Component{r.text(detail, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0)})
+			block := itemBlock{first: []core.Component{name}}
+			if compact {
+				if details := joinNonEmpty(" · ", cert.Issuer, cert.DateEarned, cert.Expiration); details != "" {
+					block.rest = append(block.rest, []core.Component{r.text(details, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0)})
+				}
+			} else {
+				block.first = append(block.first, r.text(cert.Issuer, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0))
+				if detail := joinNonEmpty(" · ", cert.DateEarned, cert.Expiration); detail != "" {
+					block.rest = append(block.rest, []core.Component{r.text(detail, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0)})
+				}
 			}
 			blocks = append(blocks, block)
 		}
