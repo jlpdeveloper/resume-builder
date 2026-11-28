@@ -250,7 +250,8 @@ type ExpSel struct {
 
 // Ref is a simple reference to a profile item by ID.
 type Ref struct {
-	ID string `yaml:"id"`
+	ID      string   `yaml:"id"`
+	Bullets []string `yaml:"bullets,omitempty"`
 }
 
 // PDFMeta holds optional PDF document properties.

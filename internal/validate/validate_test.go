@@ -82,6 +82,47 @@ func TestValidate_UnknownContentReference(t *testing.T) {
 	}
 }
 
+func TestValidate_ProjectAccomplishmentSelection(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		projectID string
+		bullet    string
+		wantValid bool
+		wantError string
+	}{
+		{name: "known accomplishment", projectID: "service-atlas", bullet: "First result", wantValid: true},
+		{name: "unknown accomplishment", projectID: "service-atlas", bullet: "Unverified result", wantError: "unknown accomplishment selection"},
+		{name: "unknown project", projectID: "missing-project", bullet: "First result", wantError: "unknown reference"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAML(t, dir, "profile.yml",
+				"schema: resume/v1", "kind: profile", "id: p1",
+				"header:", "  name: Alex Example",
+				"projects:", "  - id: service-atlas", "    name: Service Atlas",
+				"    accomplishments:", "      - First result", "      - Second result",
+			)
+			resume := writeYAML(t, dir, "resume.yml",
+				"schema: resume/v1", "kind: resume", "id: r1", "profile: profile.yml",
+				"target:", "  company: Acme", "  role: Engineer",
+				"projects:", "  - id: "+test.projectID, "    bullets:", "      - "+test.bullet,
+			)
+			result := Validate(resume)
+			if result.Valid != test.wantValid {
+				t.Fatalf("expected valid=%t, got %+v", test.wantValid, result)
+			}
+			if test.wantError != "" {
+				if len(result.Errors) == 0 || !strings.Contains(result.Errors[0].Message, test.wantError) {
+					t.Fatalf("expected error containing %q, got %+v", test.wantError, result.Errors)
+				}
+				if result.Errors[0].Field != "projects[0].bullets" && test.projectID != "missing-project" {
+					t.Errorf("expected project bullet field, got %+v", result.Errors[0])
+				}
+			}
+		})
+	}
+}
+
 func TestValidate_WarningsAreSeparateFromErrors(t *testing.T) {
 	path := writeYAML(t, t.TempDir(), "profile.yml",
 		"schema: resume/v1", "kind: profile", "id: p1",

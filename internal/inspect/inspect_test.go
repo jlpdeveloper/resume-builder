@@ -81,6 +81,40 @@ func TestInspect_OrderedSectionsAndSources(t *testing.T) {
 	}
 }
 
+func TestInspect_ProjectAccomplishmentsAreFiltered(t *testing.T) {
+	dir := t.TempDir()
+	writeInspectYAML(t, dir, "profile.yml",
+		"schema: resume/v1", "kind: profile", "id: p1",
+		"header:", "  name: Alex Example",
+		"projects:", "  - id: service-atlas", "    name: Service Atlas",
+		"    accomplishments:", "      - Reduced onboarding time", "      - Improved reliability",
+	)
+	resumePath := writeInspectYAML(t, dir, "resume.yml",
+		"schema: resume/v1", "kind: resume", "id: r1", "profile: profile.yml",
+		"target:", "  company: Acme", "  role: Engineer",
+		"projects:", "  - id: service-atlas", "    bullets:", "      - Improved reliability",
+	)
+
+	report, err := Inspect(resumePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, section := range report.Sections {
+		if section.Name != "projects" {
+			continue
+		}
+		if len(section.Items) != 1 {
+			t.Fatalf("expected one project, got %+v", section.Items)
+		}
+		accomplishments, ok := section.Items[0].Details["accomplishments"].([]string)
+		if !ok || len(accomplishments) != 1 || accomplishments[0] != "Improved reliability" {
+			t.Fatalf("inspect did not reflect the project filter: %#v", section.Items[0].Details["accomplishments"])
+		}
+		return
+	}
+	t.Fatal("inspect report has no projects section")
+}
+
 func TestRun_HumanAndJSONOutput(t *testing.T) {
 	resumePath := makeInspectFixture(t)
 	stdout := &bytes.Buffer{}

@@ -1273,3 +1273,57 @@ func TestResolveContent_PageLimitPrecedence(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveContent_ProjectAccomplishmentSelection(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		selection string
+		want      []string
+	}{
+		{name: "omitted includes all", want: []string{"First result", "Second result"}},
+		{name: "selection retains requested order", selection: "    bullets:\n      - Second result\n      - First result\n", want: []string{"Second result", "First result"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAMLContent(t, dir, "profile.yaml", `
+schema: resume/v1
+kind: profile
+id: p1
+header:
+  name: Alex Example
+projects:
+  - id: service-atlas
+    name: Service Atlas
+    accomplishments:
+      - First result
+      - Second result
+`)
+			writeYAMLContent(t, dir, "resume.yaml", `
+schema: resume/v1
+kind: resume
+id: r1
+profile: profile.yaml
+target:
+  company: Acme
+  role: Engineer
+projects:
+  - id: service-atlas
+`+test.selection)
+
+			graph, err := (&Resolver{}).Resolve(filepath.Join(dir, "resume.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resolved, err := ResolveContent(graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(resolved.Projects) != 1 {
+				t.Fatalf("expected one project, got %d", len(resolved.Projects))
+			}
+			if got := fmt.Sprint(resolved.Projects[0].Accomplishments); got != fmt.Sprint(test.want) {
+				t.Errorf("unexpected project accomplishments: got %v, want %v", resolved.Projects[0].Accomplishments, test.want)
+			}
+		})
+	}
+}

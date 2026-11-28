@@ -133,6 +133,53 @@ func TestBuild_WritesPDFAndResolvedManifest(t *testing.T) {
 	}
 }
 
+func TestBuild_ProjectAccomplishmentSelectionReachesManifestAndPDF(t *testing.T) {
+	dir := t.TempDir()
+	resumePath := writeBuildYAML(t, dir, "resume.yml",
+		"schema: resume/v1", "kind: resume", "id: r1", "profile: profile.yml",
+		"target:", "  company: Acme", "  role: Engineer",
+		"projects:", "  - id: service-atlas", "    bullets:", "      - Improved reliability",
+		"sections: [projects]",
+	)
+	writeBuildYAML(t, dir, "profile.yml",
+		"schema: resume/v1", "kind: profile", "id: p1",
+		"header:", "  name: Alex Example",
+		"projects:", "  - id: service-atlas", "    name: Service Atlas",
+		"    accomplishments:", "      - Reduced onboarding time", "      - Improved reliability",
+	)
+	pdfPath := filepath.Join(dir, "out", "resume.pdf")
+	manifestPath := filepath.Join(dir, "out", "resume.json")
+	result := Build(resumePath, Options{PDFPath: pdfPath, ManifestPath: manifestPath})
+	if !result.Success {
+		t.Fatalf("build failed: %+v", result)
+	}
+
+	manifestData, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(manifestData, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if len(manifest.Sections) != 1 || len(manifest.Sections[0].Items) != 1 {
+		t.Fatalf("unexpected project manifest: %+v", manifest.Sections)
+	}
+	accomplishments, ok := manifest.Sections[0].Items[0].Details["accomplishments"].([]any)
+	if !ok || len(accomplishments) != 1 || accomplishments[0] != "Improved reliability" {
+		t.Fatalf("manifest did not reflect project filtering: %#v", manifest.Sections[0].Items[0].Details["accomplishments"])
+	}
+
+	pdfData, err := os.ReadFile(pdfPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visibleText := strings.Join(extractPages(t, pdfData), "\n")
+	if !strings.Contains(visibleText, "Improved reliability") || strings.Contains(visibleText, "Reduced onboarding time") {
+		t.Fatalf("PDF did not reflect project filtering: %s", visibleText)
+	}
+}
+
 func TestBuild_ReproducibleWithFixedTimestamp(t *testing.T) {
 	resumePath, dir := buildFixture(t, 0, 2)
 	pdfPath := filepath.Join(dir, "resume.pdf")

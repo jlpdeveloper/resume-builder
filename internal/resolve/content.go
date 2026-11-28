@@ -460,6 +460,14 @@ func resolveProjects(profile *schema.Profile, base *schema.Base, resume *schema.
 	var result []schema.Project
 	for _, ref := range refs {
 		if p, ok := profileProjects[ref.ID]; ok {
+			if len(ref.Bullets) > 0 {
+				p.Accomplishments = nil
+				for _, bullet := range ref.Bullets {
+					if slices.Contains(profileProjects[ref.ID].Accomplishments, bullet) {
+						p.Accomplishments = append(p.Accomplishments, bullet)
+					}
+				}
+			}
 			result = append(result, p)
 		}
 	}

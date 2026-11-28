@@ -405,6 +405,19 @@ func validateResumeReferences(result *Result, doc *resolve.Document, resume *sch
 		}
 	}
 	checkRefs(result, doc, "projects", resume.Projects, func(ref schema.Ref) string { return ref.ID }, func(ref schema.Ref) bool { return hasProject(profile, ref.ID) })
+	for i, selection := range resume.Projects {
+		for _, project := range profile.Projects {
+			if project.ID != selection.ID {
+				continue
+			}
+			for _, bullet := range selection.Bullets {
+				if !contains(project.Accomplishments, bullet) {
+					addError(result, doc, fmt.Sprintf("projects[%d].bullets", i), fmt.Sprintf("unknown accomplishment selection for project %q", selection.ID))
+				}
+			}
+			break
+		}
+	}
 	checkRefs(result, doc, "education", resume.Education, func(ref schema.Ref) string { return ref.ID }, func(ref schema.Ref) bool { return hasEducation(profile, ref.ID) })
 	checkRefs(result, doc, "certifications", resume.Certs, func(ref schema.Ref) string { return ref.ID }, func(ref schema.Ref) bool { return hasCert(profile, ref.ID) })
 }
