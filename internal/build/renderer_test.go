@@ -13,12 +13,11 @@ import (
 	"github.com/jlpdeveloper/resume-builder/internal/schema"
 	resumeTemplate "github.com/jlpdeveloper/resume-builder/internal/template"
 	"github.com/johnfercher/maroto/v2/pkg/consts/align"
+	"github.com/johnfercher/maroto/v2/pkg/props"
 	"github.com/ledongthuc/pdf"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	pdftypes "github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
-	"github.com/phpdave11/gofpdf"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
 func TestRender_EmbeddedFontsMetadataLinksAndPagination(t *testing.T) {
@@ -118,8 +117,8 @@ func TestRender_HeaderRowsAreLeftAlignedAndCompact(t *testing.T) {
 	assertPDFHasTextColor(t, result.PDF, standard.Colors.Link)
 	pageHeight := standard.Page.Height * 72 / 25.4
 	name := findTextItem(t, texts, "Alex Morgan")
-	if name.FontSize != 25 {
-		t.Errorf("expected a 25 pt name, got %v pt", name.FontSize)
+	if name.FontSize != 27 {
+		t.Errorf("expected a 27 pt name, got %v pt", name.FontSize)
 	}
 	if name.Y < pageHeight-50 {
 		t.Errorf("name starts too far below the top of the page: y=%v of %v pt", name.Y, pageHeight)
@@ -354,10 +353,66 @@ func assertPDFHasEmbeddedUnicodeFont(t *testing.T, pdfBytes []byte) {
 	}
 }
 
+func embeddedFontPrograms(t *testing.T, pdfBytes []byte) [][]byte {
+	t.Helper()
+	ctx, err := api.ReadContext(context.Background(), bytes.NewReader(pdfBytes), model.NewDefaultConfiguration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.ValidateContext(context.Background(), ctx); err != nil {
+		t.Fatal(err)
+	}
+	page, _, _, err := ctx.PageDict(context.Background(), 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resources, err := ctx.DereferenceDict(page["Resources"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	fonts, err := ctx.DereferenceDict(resources["Font"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var programs [][]byte
+	for _, fontObject := range fonts {
+		font, err := ctx.DereferenceDict(fontObject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, descendantObject := range font.ArrayEntry("DescendantFonts") {
+			descendant, err := ctx.DereferenceDict(descendantObject)
+			if err != nil {
+				t.Fatal(err)
+			}
+			font = descendant
+		}
+		fontDescriptorObject, ok := font.Find("FontDescriptor")
+		if !ok {
+			continue
+		}
+		fontDescriptor, err := ctx.DereferenceDict(fontDescriptorObject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fontProgramObject, ok := fontDescriptor.Find("FontFile2")
+		if !ok {
+			continue
+		}
+		fontProgram, _, err := ctx.DereferenceStreamDict(fontProgramObject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fontProgram.Decode(); err != nil {
+			t.Fatal(err)
+		}
+		programs = append(programs, append([]byte(nil), fontProgram.Content...))
+	}
+	return programs
+}
+
 func headerTextWidthPoints(value string) float64 {
-	pdf := gofpdf.New("P", "mm", "Letter", "")
-	pdf.AddUTF8FontFromBytes(defaultFontFamily, "", goregular.TTF)
-	pdf.SetFont(defaultFontFamily, "", 10)
+	pdf := headerTextMetrics(props.Font{Family: defaultFontFamily, Size: 10})
 	return pdf.GetStringWidth(value) * 72 / 25.4
 }
 
@@ -470,6 +525,62 @@ func TestRender_RoleDatesUseReadableConsistentFormatting(t *testing.T) {
 	}
 	if got := resolved.Experience[0].Roles[0].Start; got != "2024-08" {
 		t.Errorf("rendering changed the source role date: got %q", got)
+	}
+}
+
+func TestEmbeddedFonts_RejectsUnsupportedFamily(t *testing.T) {
+	template, err := resumeTemplate.Standard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	template.Fonts = schema.FontConfig{Regular: "Arial", Bold: "Arial", Italic: "Arial", BoldIt: "Arial"}
+	_, err = Render(&resolve.Resolved{Header: schema.Header{Name: "Alex Example"}}, template)
+	if err == nil || !strings.Contains(err.Error(), `unsupported font family "Arial"`) {
+		t.Fatalf("expected render to reject an unsupported family, got %v", err)
+	}
+}
+
+func TestRender_ConfiguredFamilyUsesDifferentFontMetrics(t *testing.T) {
+	standard, err := resumeTemplate.Standard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "WWWW llll Élodie"
+	resolved := &resolve.Resolved{
+		Header:   schema.Header{Name: name},
+		Sections: []string{"summary"},
+		Summary:  &resolve.ResolvedSummary{Text: "Font catalog verification."},
+	}
+	programs := make(map[string][][]byte)
+	for _, family := range []string{"Roboto", "ResumeSans"} {
+		template := *standard
+		template.Fonts = schema.FontConfig{Regular: family, Bold: family, Italic: family, BoldIt: family}
+		result, err := Render(resolved, &template)
+		if err != nil {
+			t.Fatalf("render with %s: %v", family, err)
+		}
+		programs[family] = embeddedFontPrograms(t, result.PDF)
+		if len(programs[family]) == 0 {
+			t.Fatalf("PDF for %s did not embed a font program", family)
+		}
+		if family == "Roboto" {
+			assertPDFHasEmbeddedUnicodeFont(t, result.PDF)
+			if text := strings.Join(extractPages(t, result.PDF), "\n"); !strings.Contains(text, name) {
+				t.Errorf("Roboto PDF did not preserve selectable Unicode text %q: %s", name, text)
+			}
+		}
+	}
+	if bytes.Equal(programs["Roboto"][0], programs["ResumeSans"][0]) {
+		t.Error("changing the configured family did not change the embedded font program")
+	}
+}
+
+func TestHeaderTextMetricsUseConfiguredFamily(t *testing.T) {
+	text := "WWWW llll Élodie"
+	robotoWidth := headerTextMetrics(props.Font{Family: "Roboto", Size: 12}).GetStringWidth(text)
+	legacyWidth := headerTextMetrics(props.Font{Family: "ResumeSans", Size: 12}).GetStringWidth(text)
+	if abs(robotoWidth-legacyWidth) < 0.1 {
+		t.Errorf("configured font families have identical header metrics: Roboto=%v ResumeSans=%v", robotoWidth, legacyWidth)
 	}
 }
 
@@ -657,7 +768,7 @@ func TestStandardTemplateMapsToRendererSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newRenderer(standard)
-	if r.regular != "ResumeSans" || r.bold != "ResumeSans" || r.nameSize != 25 || r.contactSize != 10 {
+	if r.regular != "Roboto" || r.bold != "Roboto" || r.nameSize != 27 || r.contactSize != 10 {
 		t.Errorf("font settings were not mapped: %+v", r)
 	}
 	if r.headingAlign != align.Left || !boolValue(standard.Header.Compact, false) {

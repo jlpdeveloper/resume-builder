@@ -32,13 +32,9 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	pdftypes "github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/phpdave11/gofpdf"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/gofont/gobolditalic"
-	"golang.org/x/image/font/gofont/goitalic"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
-const defaultFontFamily = "ResumeSans"
+const defaultFontFamily = "Roboto"
 
 // gofpdf writes font catalogs in map order unless sorting is enabled.
 func init() {
@@ -389,11 +385,27 @@ func newRenderer(template *schema.Template) *renderer {
 }
 
 func embeddedFonts(r *renderer) ([]entity.CustomFont, error) {
+	regular, ok := fontFamily(r.regular)
+	if !ok {
+		return nil, fmt.Errorf("unsupported font family %q", r.regular)
+	}
+	bold, ok := fontFamily(r.bold)
+	if !ok {
+		return nil, fmt.Errorf("unsupported font family %q", r.bold)
+	}
+	italic, ok := fontFamily(r.italic)
+	if !ok {
+		return nil, fmt.Errorf("unsupported font family %q", r.italic)
+	}
+	boldItalic, ok := fontFamily(r.boldItalic)
+	if !ok {
+		return nil, fmt.Errorf("unsupported font family %q", r.boldItalic)
+	}
 	repository := fontrepository.New()
-	repository.AddUTF8FontFromBytes(r.regular, fontstyle.Normal, goregular.TTF)
-	repository.AddUTF8FontFromBytes(r.bold, fontstyle.Bold, gobold.TTF)
-	repository.AddUTF8FontFromBytes(r.italic, fontstyle.Italic, goitalic.TTF)
-	repository.AddUTF8FontFromBytes(r.boldItalic, fontstyle.BoldItalic, gobolditalic.TTF)
+	repository.AddUTF8FontFromBytes(r.regular, fontstyle.Normal, regular.regular)
+	repository.AddUTF8FontFromBytes(r.bold, fontstyle.Bold, bold.bold)
+	repository.AddUTF8FontFromBytes(r.italic, fontstyle.Italic, italic.italic)
+	repository.AddUTF8FontFromBytes(r.boldItalic, fontstyle.BoldItalic, boldItalic.boldItalic)
 	fonts, err := repository.Load()
 	if err != nil {
 		return nil, err
@@ -533,8 +545,15 @@ func (r *renderer) measureHeaderLinks(value string, startX, startY float64, font
 
 func headerTextMetrics(font props.Font) *gofpdf.Fpdf {
 	pdf := gofpdf.New("P", "mm", "Letter", "")
-	pdf.AddUTF8FontFromBytes(font.Family, "", goregular.TTF)
-	pdf.SetFont(font.Family, "", font.Size)
+	faces, ok := fontFamily(font.Family)
+	if !ok {
+		faces, _ = fontFamily(defaultFontFamily)
+	}
+	pdf.AddUTF8FontFromBytes(font.Family, "", faces.regular)
+	pdf.AddUTF8FontFromBytes(font.Family, "B", faces.bold)
+	pdf.AddUTF8FontFromBytes(font.Family, "I", faces.italic)
+	pdf.AddUTF8FontFromBytes(font.Family, "BI", faces.boldItalic)
+	pdf.SetFont(font.Family, string(font.Style), font.Size)
 	return pdf
 }
 

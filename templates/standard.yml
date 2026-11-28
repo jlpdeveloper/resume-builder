@@ -13,10 +13,10 @@ margins:
   right: 16
 
 fonts:
-  regular: ResumeSans
-  bold: ResumeSans
-  italic: ResumeSans
-  boldItalic: ResumeSans
+  regular: Roboto
+  bold: Roboto
+  italic: Roboto
+  boldItalic: Roboto
 
 colors:
   text: "#263238"
@@ -26,10 +26,10 @@ colors:
   background: "#FFFFFF"
 
 sizes:
-  name: 25
+  name: 27
   contact: 10
   heading: 11
-  roleTitle: 9.5
+  roleTitle: 10
   body: 9
   footer: 7.5
 
