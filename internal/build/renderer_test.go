@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -13,12 +14,11 @@ import (
 	"github.com/jlpdeveloper/resume-builder/internal/schema"
 	resumeTemplate "github.com/jlpdeveloper/resume-builder/internal/template"
 	"github.com/johnfercher/maroto/v2/pkg/consts/align"
+	"github.com/johnfercher/maroto/v2/pkg/props"
 	"github.com/ledongthuc/pdf"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	pdftypes "github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
-	"github.com/phpdave11/gofpdf"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
 func TestRender_EmbeddedFontsMetadataLinksAndPagination(t *testing.T) {
@@ -92,11 +92,15 @@ func TestRender_EmbeddedFontsMetadataLinksAndPagination(t *testing.T) {
 	}
 }
 
-func TestRender_HeaderRowsAreLeftAlignedAndCompact(t *testing.T) {
+func TestRender_HeaderRowsAndShortHeadlineUseTemplateSettings(t *testing.T) {
 	standard, err := resumeTemplate.Standard()
 	if err != nil {
 		t.Fatal(err)
 	}
+	standard.Sizes.Headline = 13
+	standard.Colors.Headline = "#D423B2"
+	standard.Header.HeadlineAlign = "center"
+	standard.Spacing.HeadlineGap = 2
 	resolved := &resolve.Resolved{
 		Header: schema.Header{
 			Name: "Alex Morgan", Phone: "+1-206-555-0142", Email: "alex.morgan@example.com",
@@ -116,13 +120,26 @@ func TestRender_HeaderRowsAreLeftAlignedAndCompact(t *testing.T) {
 	}
 	texts := extractTextItems(t, result.PDF)
 	assertPDFHasTextColor(t, result.PDF, standard.Colors.Link)
+	assertPDFHasTextColor(t, result.PDF, standard.Colors.Headline)
 	pageHeight := standard.Page.Height * 72 / 25.4
 	name := findTextItem(t, texts, "Alex Morgan")
-	if name.FontSize != 25 {
-		t.Errorf("expected a 25 pt name, got %v pt", name.FontSize)
+	if name.FontSize != 27 {
+		t.Errorf("expected a 27 pt name, got %v pt", name.FontSize)
 	}
 	if name.Y < pageHeight-50 {
 		t.Errorf("name starts too far below the top of the page: y=%v of %v pt", name.Y, pageHeight)
+	}
+	headline := findTextItem(t, texts, resolved.Headline)
+	if headline.FontSize != standard.Sizes.Headline || !(name.Y > headline.Y) {
+		t.Errorf("headline should follow the name at the configured size: name=%+v headline=%+v", name, headline)
+	}
+	if got := textAtY(texts, headline.Y); got != resolved.Headline {
+		t.Errorf("short headline should render on one line, got %q", got)
+	}
+	pageWidth := standard.Page.Width * 72 / 25.4
+	headlineWidth := headerTextMetrics(props.Font{Family: defaultFontFamily, Size: standard.Sizes.Headline}).GetStringWidth(resolved.Headline) * 72 / 25.4
+	if abs(headline.X+headlineWidth/2-pageWidth/2) > 1 {
+		t.Errorf("headline should use the configured centered alignment: %+v", headline)
 	}
 	contentLeft := standard.Margins.Left * 72 / 25.4
 	contentRight := (standard.Page.Width - standard.Margins.Right) * 72 / 25.4
@@ -180,11 +197,11 @@ func TestRender_HeaderRowsAreLeftAlignedAndCompact(t *testing.T) {
 	if abs(githubRect.LL.Y-linkedinRect.LL.Y) > 1 || abs(linkedinRect.LL.Y-portfolioRect.LL.Y) > 1 || abs(githubRect.LL.Y-secondContactRow.Y) > 2 {
 		t.Errorf("profile link annotations should cover the second contact row: GitHub=%+v LinkedIn=%+v portfolio=%+v row=%+v", githubRect, linkedinRect, portfolioRect, secondContactRow)
 	}
-	if !(name.Y > firstContactRow.Y && firstContactRow.Y > secondContactRow.Y) {
-		t.Errorf("name and contact rows should occupy distinct ordered lines: name=%+v first=%+v second=%+v", name, firstContactRow, secondContactRow)
+	if !(name.Y > headline.Y && headline.Y > firstContactRow.Y && firstContactRow.Y > secondContactRow.Y) {
+		t.Errorf("name, headline, and contact rows should occupy distinct ordered lines: name=%+v headline=%+v first=%+v second=%+v", name, headline, firstContactRow, secondContactRow)
 	}
-	if name.Y-firstContactRow.Y < 20 || firstContactRow.Y-secondContactRow.Y < 12 {
-		t.Errorf("header rows should have enough vertical separation to avoid overlap: name=%+v first=%+v second=%+v", name, firstContactRow, secondContactRow)
+	if name.Y-headline.Y < 8 || headline.Y-firstContactRow.Y < 12 || firstContactRow.Y-secondContactRow.Y < 12 {
+		t.Errorf("header rows should have enough vertical separation to avoid overlap: name=%+v headline=%+v first=%+v second=%+v", name, headline, firstContactRow, secondContactRow)
 	}
 
 	section := findTextItem(t, texts, "SUMMARY")
@@ -201,7 +218,7 @@ func TestRender_HeaderRowsAreLeftAlignedAndCompact(t *testing.T) {
 	visibleText := strings.Join(visibleItems, "\n")
 	for _, forbidden := range []string{
 		resolved.Target.Company, resolved.Target.Role, resolved.Target.Notes,
-		resolved.Headline, resolved.Metadata.Title, "U.S. work authorization",
+		resolved.Metadata.Title, "U.S. work authorization",
 	} {
 		if forbidden == "" {
 			continue
@@ -209,6 +226,91 @@ func TestRender_HeaderRowsAreLeftAlignedAndCompact(t *testing.T) {
 		if strings.Contains(visibleText, forbidden) {
 			t.Errorf("header-only target or credential text %q should not be visible in the resume", forbidden)
 		}
+	}
+}
+
+func TestRender_EmptyHeadlineKeepsHeaderCompact(t *testing.T) {
+	standard, err := resumeTemplate.Standard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := &resolve.Resolved{
+		Header:   schema.Header{Name: "Alex Example", Email: "alex@example.com"},
+		Sections: []string{"summary"},
+		Summary:  &resolve.ResolvedSummary{Text: "A concise professional summary."},
+	}
+	result, err := Render(resolved, standard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := extractTextItems(t, result.PDF)
+	name := findTextItem(t, texts, resolved.Header.Name)
+	contact := findTextItem(t, texts, resolved.Header.Email)
+	section := findTextItem(t, texts, "SUMMARY")
+	if !(name.Y > contact.Y && contact.Y > section.Y) {
+		t.Errorf("empty headline should retain the compact header order: name=%+v contact=%+v section=%+v", name, contact, section)
+	}
+	if contact.Y-section.Y > 35 {
+		t.Errorf("empty headline introduced excess space before the first section: %v pt", contact.Y-section.Y)
+	}
+}
+
+func TestRender_LongHeadlineWrapsWithoutOverlap(t *testing.T) {
+	standard, err := resumeTemplate.Standard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	headline := "Senior engineering leader " + strings.Repeat("scaling resilient distributed platforms across high growth organizations ", 2)
+	resolved := &resolve.Resolved{
+		Header:   schema.Header{Name: "Alex Example", Phone: "206-555-0100"},
+		Headline: headline,
+		Sections: []string{"summary"},
+		Summary:  &resolve.ResolvedSummary{Text: "A concise professional summary."},
+	}
+	result, err := Render(resolved, standard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visibleText := strings.Join(extractPages(t, result.PDF), "\n")
+	for _, word := range strings.Fields(headline) {
+		if !strings.Contains(visibleText, word) {
+			t.Errorf("wrapped headline lost word %q: %s", word, visibleText)
+		}
+	}
+
+	texts := extractTextItems(t, result.PDF)
+	lineYs := make([]float64, 0, 3)
+	for _, item := range texts {
+		if abs(item.FontSize-standard.Sizes.Headline) > 0.1 {
+			continue
+		}
+		found := false
+		for _, y := range lineYs {
+			if abs(item.Y-y) < 0.1 {
+				found = true
+				break
+			}
+		}
+		if !found {
+			lineYs = append(lineYs, item.Y)
+		}
+	}
+	if len(lineYs) < 2 {
+		t.Fatalf("long headline should wrap to multiple lines, got y-coordinates %v", lineYs)
+	}
+	sort.Slice(lineYs, func(i, j int) bool { return lineYs[i] > lineYs[j] })
+	for i := 1; i < len(lineYs); i++ {
+		if lineYs[i-1]-lineYs[i] < standard.Sizes.Headline*0.8 {
+			t.Errorf("wrapped headline lines overlap: %v", lineYs)
+		}
+	}
+	contact := findTextItem(t, texts, resolved.Header.Phone)
+	if lineYs[len(lineYs)-1] <= contact.Y {
+		t.Errorf("contact line overlaps the last headline line: headline y=%v contact=%+v", lineYs[len(lineYs)-1], contact)
+	}
+	section := findTextItem(t, texts, "SUMMARY")
+	if contact.Y <= section.Y {
+		t.Errorf("first section should follow the wrapped headline and contacts: contact=%+v section=%+v", contact, section)
 	}
 }
 
@@ -354,10 +456,66 @@ func assertPDFHasEmbeddedUnicodeFont(t *testing.T, pdfBytes []byte) {
 	}
 }
 
+func embeddedFontPrograms(t *testing.T, pdfBytes []byte) [][]byte {
+	t.Helper()
+	ctx, err := api.ReadContext(context.Background(), bytes.NewReader(pdfBytes), model.NewDefaultConfiguration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.ValidateContext(context.Background(), ctx); err != nil {
+		t.Fatal(err)
+	}
+	page, _, _, err := ctx.PageDict(context.Background(), 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resources, err := ctx.DereferenceDict(page["Resources"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	fonts, err := ctx.DereferenceDict(resources["Font"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var programs [][]byte
+	for _, fontObject := range fonts {
+		font, err := ctx.DereferenceDict(fontObject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, descendantObject := range font.ArrayEntry("DescendantFonts") {
+			descendant, err := ctx.DereferenceDict(descendantObject)
+			if err != nil {
+				t.Fatal(err)
+			}
+			font = descendant
+		}
+		fontDescriptorObject, ok := font.Find("FontDescriptor")
+		if !ok {
+			continue
+		}
+		fontDescriptor, err := ctx.DereferenceDict(fontDescriptorObject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fontProgramObject, ok := fontDescriptor.Find("FontFile2")
+		if !ok {
+			continue
+		}
+		fontProgram, _, err := ctx.DereferenceStreamDict(fontProgramObject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fontProgram.Decode(); err != nil {
+			t.Fatal(err)
+		}
+		programs = append(programs, append([]byte(nil), fontProgram.Content...))
+	}
+	return programs
+}
+
 func headerTextWidthPoints(value string) float64 {
-	pdf := gofpdf.New("P", "mm", "Letter", "")
-	pdf.AddUTF8FontFromBytes(defaultFontFamily, "", goregular.TTF)
-	pdf.SetFont(defaultFontFamily, "", 10)
+	pdf := headerTextMetrics(props.Font{Family: defaultFontFamily, Size: 10})
 	return pdf.GetStringWidth(value) * 72 / 25.4
 }
 
@@ -470,6 +628,122 @@ func TestRender_RoleDatesUseReadableConsistentFormatting(t *testing.T) {
 	}
 	if got := resolved.Experience[0].Roles[0].Start; got != "2024-08" {
 		t.Errorf("rendering changed the source role date: got %q", got)
+	}
+}
+
+func TestRender_CompactCertificationsFitNearPageLimit(t *testing.T) {
+	standard, err := resumeTemplate.Standard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	standard.PageBreaks.PageLimit = 1
+	resolved := &resolve.Resolved{
+		Header:   schema.Header{Name: "Alex Example"},
+		Sections: []string{"certifications"},
+		Certs:    make([]schema.Certification, 18),
+	}
+	for i := range resolved.Certs {
+		resolved.Certs[i] = schema.Certification{
+			Name:       fmt.Sprintf("Professional Certification %02d", i+1),
+			Issuer:     fmt.Sprintf("Awarding Organization %02d", i+1),
+			DateEarned: "2020-01",
+			Expiration: "2025-01",
+		}
+	}
+
+	normal, err := Render(resolved, standard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normal.PageCount <= 1 || len(normal.Warnings) != 1 || normal.Warnings[0].Code != "page_limit_exceeded" {
+		t.Fatalf("fixture should exceed its one-page limit without compact rendering: pages=%d warnings=%+v", normal.PageCount, normal.Warnings)
+	}
+	normalTexts := extractTextItems(t, normal.PDF)
+	normalName := findTextItem(t, normalTexts, "Professional Certification 01")
+	normalIssuer := findTextItem(t, normalTexts, "Awarding Organization 01")
+	normalDates := findTextItem(t, normalTexts, "2020-01 · 2025-01")
+	if !(normalName.Y > normalIssuer.Y && normalIssuer.Y > normalDates.Y) {
+		t.Errorf("default certification layout should retain separate issuer and date lines: name=%+v issuer=%+v dates=%+v", normalName, normalIssuer, normalDates)
+	}
+
+	compactTemplate := *standard
+	compact := true
+	compactTemplate.PageBreaks.CompactCertifications = &compact
+	compactResult, err := Render(resolved, &compactTemplate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compactResult.PageCount != 1 || len(compactResult.Warnings) != 0 {
+		t.Fatalf("compact certifications should fit within one page: pages=%d warnings=%+v", compactResult.PageCount, compactResult.Warnings)
+	}
+	texts := extractTextItems(t, compactResult.PDF)
+	previousDetailsY := 0.0
+	for i := range resolved.Certs {
+		name := findTextItem(t, texts, fmt.Sprintf("Professional Certification %02d", i+1))
+		details := findTextItem(t, texts, fmt.Sprintf("Awarding Organization %02d · 2020-01 · 2025-01", i+1))
+		if name.Y <= details.Y {
+			t.Errorf("compact details should remain beneath certification %d: name=%+v details=%+v", i+1, name, details)
+		}
+		if i > 0 && previousDetailsY-details.Y < 8 {
+			t.Errorf("compact certification %d overlaps the previous item: previous y=%v details=%+v", i+1, previousDetailsY, details)
+		}
+		previousDetailsY = details.Y
+	}
+}
+
+func TestEmbeddedFonts_RejectsUnsupportedFamily(t *testing.T) {
+	template, err := resumeTemplate.Standard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	template.Fonts = schema.FontConfig{Regular: "Arial", Bold: "Arial", Italic: "Arial", BoldIt: "Arial"}
+	_, err = Render(&resolve.Resolved{Header: schema.Header{Name: "Alex Example"}}, template)
+	if err == nil || !strings.Contains(err.Error(), `unsupported font family "Arial"`) {
+		t.Fatalf("expected render to reject an unsupported family, got %v", err)
+	}
+}
+
+func TestRender_ConfiguredFamilyUsesDifferentFontMetrics(t *testing.T) {
+	standard, err := resumeTemplate.Standard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "WWWW llll Élodie"
+	resolved := &resolve.Resolved{
+		Header:   schema.Header{Name: name},
+		Sections: []string{"summary"},
+		Summary:  &resolve.ResolvedSummary{Text: "Font catalog verification."},
+	}
+	programs := make(map[string][][]byte)
+	for _, family := range []string{"Roboto", "ResumeSans"} {
+		template := *standard
+		template.Fonts = schema.FontConfig{Regular: family, Bold: family, Italic: family, BoldIt: family}
+		result, err := Render(resolved, &template)
+		if err != nil {
+			t.Fatalf("render with %s: %v", family, err)
+		}
+		programs[family] = embeddedFontPrograms(t, result.PDF)
+		if len(programs[family]) == 0 {
+			t.Fatalf("PDF for %s did not embed a font program", family)
+		}
+		if family == "Roboto" {
+			assertPDFHasEmbeddedUnicodeFont(t, result.PDF)
+			if text := strings.Join(extractPages(t, result.PDF), "\n"); !strings.Contains(text, name) {
+				t.Errorf("Roboto PDF did not preserve selectable Unicode text %q: %s", name, text)
+			}
+		}
+	}
+	if bytes.Equal(programs["Roboto"][0], programs["ResumeSans"][0]) {
+		t.Error("changing the configured family did not change the embedded font program")
+	}
+}
+
+func TestHeaderTextMetricsUseConfiguredFamily(t *testing.T) {
+	text := "WWWW llll Élodie"
+	robotoWidth := headerTextMetrics(props.Font{Family: "Roboto", Size: 12}).GetStringWidth(text)
+	legacyWidth := headerTextMetrics(props.Font{Family: "ResumeSans", Size: 12}).GetStringWidth(text)
+	if abs(robotoWidth-legacyWidth) < 0.1 {
+		t.Errorf("configured font families have identical header metrics: Roboto=%v ResumeSans=%v", robotoWidth, legacyWidth)
 	}
 }
 
@@ -657,8 +931,14 @@ func TestStandardTemplateMapsToRendererSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newRenderer(standard)
-	if r.regular != "ResumeSans" || r.bold != "ResumeSans" || r.nameSize != 25 || r.contactSize != 10 {
+	if r.regular != "Roboto" || r.bold != "Roboto" || r.nameSize != 27 || r.contactSize != 10 {
 		t.Errorf("font settings were not mapped: %+v", r)
+	}
+	if r.headlineSize != 12 || r.headlineGap != 1.5 || r.headlineAlign != align.Left {
+		t.Errorf("headline settings were not mapped: %+v", r)
+	}
+	if r.headlineColor.Red != 31 || r.headlineColor.Green != 78 || r.headlineColor.Blue != 121 {
+		t.Errorf("headline color was not mapped: %+v", r.headlineColor)
 	}
 	if r.headingAlign != align.Left || !boolValue(standard.Header.Compact, false) {
 		t.Errorf("header settings were not mapped: %+v", r)

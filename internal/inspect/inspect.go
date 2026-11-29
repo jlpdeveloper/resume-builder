@@ -37,6 +37,7 @@ type Role struct {
 	End             string   `json:"end,omitempty"`
 	DateRange       string   `json:"date_range,omitempty"`
 	Scope           string   `json:"scope,omitempty"`
+	ScopeSource     Source   `json:"scope_source"`
 	Accomplishments []string `json:"accomplishments,omitempty"`
 	Source          Source   `json:"source"`
 }
@@ -231,6 +232,10 @@ func Inspect(path string) (*Report, error) {
 					Roles:  make([]Role, 0, len(employer.Roles)),
 				}
 				for _, role := range employer.Roles {
+					scopeSource := role.ScopeSource
+					if scopeSource == "" {
+						scopeSource = role.Source
+					}
 					item.Roles = append(item.Roles, Role{
 						ID:              role.ID,
 						Title:           role.Title,
@@ -238,6 +243,7 @@ func Inspect(path string) (*Report, error) {
 						End:             role.End,
 						DateRange:       datefmt.RoleDateRange(role.Start, role.End),
 						Scope:           role.Scope,
+						ScopeSource:     sourceForResolved(resolved, scopeSource, selectedBy),
 						Accomplishments: role.Accomplishments,
 						Source:          sourceForResolved(resolved, role.Source, selectedBy),
 					})
@@ -499,6 +505,11 @@ func writeItem(out io.Writer, item Item) {
 		fmt.Fprintf(out, " [%s: %s]\n", role.Source.Kind, role.Source.File)
 		if role.Scope != "" {
 			fmt.Fprintf(out, "      %s\n", role.Scope)
+		} else if role.ScopeSource.Kind == "resume" {
+			fmt.Fprintf(out, "      Scope omitted by %s (%s)\n", role.ScopeSource.Kind, role.ScopeSource.File)
+		}
+		if role.ScopeSource.Kind != "" && role.ScopeSource.Kind != role.Source.Kind && role.Scope != "" {
+			fmt.Fprintf(out, "      Scope source: %s (%s)\n", role.ScopeSource.Kind, role.ScopeSource.File)
 		}
 		for _, bullet := range role.Accomplishments {
 			fmt.Fprintf(out, "      • %s\n", bullet)
