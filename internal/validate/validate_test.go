@@ -123,6 +123,44 @@ func TestValidate_ProjectAccomplishmentSelection(t *testing.T) {
 	}
 }
 
+func TestValidate_RoleScopeControls(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		roles      string
+		roleScopes string
+		wantValid  bool
+		wantError  string
+	}{
+		{name: "selected role can omit scope", roles: "    roles: [role-1]\n", roleScopes: "    roleScopes:\n      - id: role-1\n        includeScope: false\n", wantValid: true},
+		{name: "selected role can override scope", roles: "    roles: [role-1]\n", roleScopes: "    roleScopes:\n      - id: role-1\n        scope: Owns targeted delivery\n", wantValid: true},
+		{name: "all roles are selected when roles omitted", roleScopes: "    roleScopes:\n      - id: role-2\n        includeScope: false\n", wantValid: true},
+		{name: "unknown role", roles: "    roles: [role-1]\n", roleScopes: "    roleScopes:\n      - id: missing-role\n        includeScope: false\n", wantError: "unknown role"},
+		{name: "unselected role", roles: "    roles: [role-1]\n", roleScopes: "    roleScopes:\n      - id: role-2\n        includeScope: false\n", wantError: "unselected role"},
+		{name: "empty scope override", roles: "    roles: [role-1]\n", roleScopes: "    roleScopes:\n      - id: role-1\n        scope: ''\n", wantError: "must not be empty"},
+		{name: "conflicting controls", roles: "    roles: [role-1]\n", roleScopes: "    roleScopes:\n      - id: role-1\n        includeScope: false\n        scope: Replacement scope\n", wantError: "cannot be combined"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAML(t, dir, "profile.yml",
+				"schema: resume/v1", "kind: profile", "id: p1",
+				"header:", "  name: Alex Example",
+				"employment:", "  - id: acme", "    name: Acme", "    roles:",
+				"      - id: role-1", "        title: Engineer", "        start: '2020'", "        scope: Original scope",
+				"      - id: role-2", "        title: Lead Engineer", "        start: '2022'", "        scope: Second scope",
+			)
+			resume := "schema: resume/v1\nkind: resume\nid: r1\nprofile: profile.yml\ntarget:\n  company: Acme\n  role: Engineer\nexperience:\n  - company: acme\n" + test.roles + test.roleScopes
+			resumePath := writeYAML(t, dir, "resume.yml", resume)
+			result := Validate(resumePath)
+			if result.Valid != test.wantValid {
+				t.Fatalf("expected valid=%t, got %+v", test.wantValid, result)
+			}
+			if test.wantError != "" && (len(result.Errors) == 0 || !strings.Contains(result.Errors[0].Message, test.wantError)) {
+				t.Fatalf("expected error containing %q, got %+v", test.wantError, result.Errors)
+			}
+		})
+	}
+}
+
 func TestValidate_WarningsAreSeparateFromErrors(t *testing.T) {
 	path := writeYAML(t, t.TempDir(), "profile.yml",
 		"schema: resume/v1", "kind: profile", "id: p1",

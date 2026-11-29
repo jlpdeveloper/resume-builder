@@ -394,6 +394,48 @@ func validateResumeReferences(result *Result, doc *resolve.Document, resume *sch
 		if len(selection.Roles) == 0 {
 			selectedRoles = employer.Roles
 		}
+		selectedRoleIDs := make(map[string]bool, len(selectedRoles))
+		for _, role := range selectedRoles {
+			selectedRoleIDs[role.ID] = true
+		}
+		seenScopeRoles := make(map[string]bool, len(selection.RoleScopes))
+		for j, scopeSelection := range selection.RoleScopes {
+			field := fmt.Sprintf("experience[%d].roleScopes[%d]", i, j)
+			if strings.TrimSpace(scopeSelection.ID) == "" {
+				addError(result, doc, field+".id", "role id is required for a scope control")
+				continue
+			}
+			if seenScopeRoles[scopeSelection.ID] {
+				addError(result, doc, field+".id", fmt.Sprintf("duplicate scope control for role %q", scopeSelection.ID))
+				continue
+			}
+			seenScopeRoles[scopeSelection.ID] = true
+
+			knownRole := false
+			for _, role := range employer.Roles {
+				if role.ID == scopeSelection.ID {
+					knownRole = true
+					break
+				}
+			}
+			if !knownRole {
+				addError(result, doc, field+".id", fmt.Sprintf("unknown role id %q for company %q", scopeSelection.ID, selection.Company))
+				continue
+			}
+			if !selectedRoleIDs[scopeSelection.ID] {
+				addError(result, doc, field+".id", fmt.Sprintf("scope control refers to unselected role %q", scopeSelection.ID))
+				continue
+			}
+			if scopeSelection.IncludeScope == nil && scopeSelection.Scope == nil {
+				addError(result, doc, field, "must specify includeScope or scope")
+			}
+			if scopeSelection.Scope != nil && strings.TrimSpace(*scopeSelection.Scope) == "" {
+				addError(result, doc, field+".scope", "scope override must not be empty")
+			}
+			if scopeSelection.IncludeScope != nil && scopeSelection.Scope != nil {
+				addError(result, doc, field, "scope and includeScope cannot be combined")
+			}
+		}
 		for _, bullet := range selection.Bullets {
 			found := false
 			for _, role := range selectedRoles {

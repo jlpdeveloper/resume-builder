@@ -535,6 +535,98 @@ experience:
 	}
 }
 
+func TestResolveContent_ExperienceRoleScopeSelection(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		roles      string
+		roleScopes string
+		wantScope  string
+		wantSource string
+	}{
+		{
+			name:       "inherits profile scope by default",
+			roles:      "    roles: [role-1]\n",
+			wantScope:  "Owns the profile scope",
+			wantSource: "profile",
+		},
+		{
+			name:       "omits selected role scope",
+			roles:      "    roles: [role-1]\n",
+			roleScopes: "    roleScopes:\n      - id: role-1\n        includeScope: false\n",
+			wantSource: "resume",
+		},
+		{
+			name:       "overrides selected role scope",
+			roles:      "    roles: [role-1]\n",
+			roleScopes: "    roleScopes:\n      - id: role-1\n        scope: Owns targeted delivery\n",
+			wantScope:  "Owns targeted delivery",
+			wantSource: "resume",
+		},
+		{
+			name:       "controls role when all roles are selected",
+			roleScopes: "    roleScopes:\n      - id: role-2\n        includeScope: false\n",
+			wantSource: "resume",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAMLContent(t, dir, "profile.yaml", `
+schema: resume/v1
+kind: profile
+id: p1
+header:
+  name: Alex Example
+employment:
+  - id: acme
+    name: Acme
+    roles:
+      - id: role-1
+        title: Engineer
+        start: '2020'
+        scope: Owns the profile scope
+      - id: role-2
+        title: Lead Engineer
+        start: '2022'
+        scope: Owns the second profile scope
+`)
+			resume := `
+schema: resume/v1
+kind: resume
+id: r1
+profile: profile.yaml
+target:
+  company: Acme
+  role: Engineer
+experience:
+  - company: acme
+` + test.roles + test.roleScopes
+			writeYAMLContent(t, dir, "resume.yaml", resume)
+
+			graph, err := (&Resolver{}).Resolve(filepath.Join(dir, "resume.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resolved, err := ResolveContent(graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var selectedRole ResolvedRole
+			for _, role := range resolved.Experience[0].Roles {
+				if role.ID == "role-1" && test.roles != "" || role.ID == "role-2" && test.roles == "" {
+					selectedRole = role
+					break
+				}
+			}
+			if selectedRole.Scope != test.wantScope {
+				t.Errorf("unexpected resolved scope %q, want %q", selectedRole.Scope, test.wantScope)
+			}
+			if selectedRole.ScopeSource != test.wantSource {
+				t.Errorf("unexpected scope source %q, want %q", selectedRole.ScopeSource, test.wantSource)
+			}
+		})
+	}
+}
+
 func TestResolveContent_ExperienceBulletFilter(t *testing.T) {
 	dir := t.TempDir()
 
