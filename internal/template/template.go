@@ -71,7 +71,7 @@ func validateSettings(template *schema.Template) error {
 		return fmt.Errorf("regular and bold fonts are required")
 	}
 	for _, color := range []struct{ name, value string }{
-		{"text", template.Colors.Text}, {"heading", template.Colors.Heading},
+		{"text", template.Colors.Text}, {"heading", template.Colors.Heading}, {"headline", template.Colors.Headline},
 		{"link", template.Colors.Link}, {"rule", template.Colors.Rule}, {"background", template.Colors.Background},
 	} {
 		if color.value != "" && !validColor(color.value) {
@@ -82,7 +82,7 @@ func validateSettings(template *schema.Template) error {
 		name  string
 		value float64
 	}{
-		{"name", template.Sizes.Name}, {"contact", template.Sizes.Contact},
+		{"name", template.Sizes.Name}, {"headline", template.Sizes.Headline}, {"contact", template.Sizes.Contact},
 		{"heading", template.Sizes.Heading}, {"roleTitle", template.Sizes.RoleTitle},
 		{"body", template.Sizes.Body}, {"footer", template.Sizes.Footer},
 	} {
@@ -95,6 +95,7 @@ func validateSettings(template *schema.Template) error {
 		value float64
 	}{
 		{"line spacing", template.Spacing.Line}, {"section spacing", template.Spacing.Section},
+		{"headline spacing", template.Spacing.HeadlineGap},
 		{"entry spacing", template.Spacing.EntryGap}, {"impact spacing", template.Spacing.ImpactGap},
 		{"role spacing", template.Spacing.RoleGap},
 		{"bullet spacing", template.Spacing.BulletGap},
@@ -113,6 +114,9 @@ func validateSettings(template *schema.Template) error {
 	}
 	if align := strings.ToLower(template.Header.Align); align != "" && align != "left" && align != "center" && align != "right" {
 		return fmt.Errorf("unsupported header alignment %q", template.Header.Align)
+	}
+	if align := strings.ToLower(template.Header.HeadlineAlign); align != "" && align != "left" && align != "center" && align != "right" {
+		return fmt.Errorf("unsupported headline alignment %q", template.Header.HeadlineAlign)
 	}
 	if template.Headings.LetterSp != "" {
 		if _, err := strconv.ParseFloat(template.Headings.LetterSp, 64); err != nil {
