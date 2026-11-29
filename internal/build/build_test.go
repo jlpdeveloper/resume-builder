@@ -380,3 +380,111 @@ func TestSectionItemsIncludeContentAndSource(t *testing.T) {
 		t.Errorf("certification details missing: %+v", certifications[0])
 	}
 }
+
+func TestBuild_RoleManifestPreservesSourceDates(t *testing.T) {
+	dir := t.TempDir()
+	writeBuildYAML(t, dir, "profile.yml",
+		"schema: resume/v1", "kind: profile", "id: p1",
+		"header:", "  name: Alex Example",
+		"employment:", "  - id: acme", "    name: Acme", "    roles:",
+		"      - id: role-1", "        title: Engineer", "        start: '2023'", "        end: '2024-08'",
+	)
+	resumePath := writeBuildYAML(t, dir, "resume.yml",
+		"schema: resume/v1", "kind: resume", "id: r1", "profile: profile.yml",
+		"target:", "  company: Acme", "  role: Engineer",
+		"experience:", "  - company: acme", "    roles: [role-1]",
+	)
+	manifestPath := filepath.Join(dir, "resume.json")
+	result := Build(resumePath, Options{PDFPath: filepath.Join(dir, "resume.pdf"), ManifestPath: manifestPath})
+	if !result.Success {
+		t.Fatalf("build failed: %+v", result)
+	}
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	for _, section := range manifest.Sections {
+		for _, item := range section.Items {
+			if item.Kind == "role" {
+				if item.Details["start"] != "2023" || item.Details["end"] != "2024-08" {
+					t.Fatalf("manifest changed original role dates: %+v", item.Details)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("manifest has no role item")
+}
+
+func TestBuild_RoleScopeControlChangesPDFAndRecordsSource(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		roleScope       string
+		wantScope       string
+		wantScopeSource string
+		wantScopeFile   string
+	}{
+		{name: "inherited", wantScope: "Owns the profile scope", wantScopeSource: "profile", wantScopeFile: "profile.yml"},
+		{name: "omitted", roleScope: "    roleScopes:\n      - id: role-1\n        includeScope: false\n", wantScopeSource: "resume", wantScopeFile: "resume.yml"},
+		{name: "overridden", roleScope: "    roleScopes:\n      - id: role-1\n        scope: Owns targeted delivery\n", wantScope: "Owns targeted delivery", wantScopeSource: "resume", wantScopeFile: "resume.yml"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeBuildYAML(t, dir, "profile.yml",
+				"schema: resume/v1", "kind: profile", "id: p1",
+				"header:", "  name: Alex Example",
+				"employment:", "  - id: acme", "    name: Acme", "    roles:",
+				"      - id: role-1", "        title: Engineer", "        start: '2020'", "        scope: Owns the profile scope",
+			)
+			resumePath := writeBuildYAML(t, dir, "resume.yml",
+				"schema: resume/v1", "kind: resume", "id: r1", "profile: profile.yml",
+				"target:", "  company: Acme", "  role: Engineer",
+				"experience:", "  - company: acme", "    roles: [role-1]",
+				strings.TrimSuffix(test.roleScope, "\n"),
+				"sections: [experience]",
+			)
+			pdfPath := filepath.Join(dir, "resume.pdf")
+			manifestPath := filepath.Join(dir, "resume.json")
+			result := Build(resumePath, Options{PDFPath: pdfPath, ManifestPath: manifestPath})
+			if !result.Success {
+				t.Fatalf("build failed: %+v", result)
+			}
+			pdfData, err := os.ReadFile(pdfPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			visibleText := strings.Join(extractPages(t, pdfData), "\n")
+			if test.wantScope != "" && !strings.Contains(visibleText, test.wantScope) {
+				t.Errorf("PDF omitted selected role scope %q: %s", test.wantScope, visibleText)
+			}
+			if test.wantScope == "" && strings.Contains(visibleText, "Owns the profile scope") {
+				t.Errorf("PDF rendered an omitted profile scope: %s", visibleText)
+			}
+
+			manifestData, err := os.ReadFile(manifestPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var manifest Manifest
+			if err := json.Unmarshal(manifestData, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			for _, section := range manifest.Sections {
+				for _, item := range section.Items {
+					if item.Kind != "role" {
+						continue
+					}
+					if item.SourceKind != "profile" || item.ScopeSourceKind != test.wantScopeSource || item.ScopeSourceFile != filepath.Join(dir, test.wantScopeFile) || item.Details["scope"] != test.wantScope {
+						t.Errorf("manifest has incorrect role/scope attribution: %+v", item)
+					}
+					return
+				}
+			}
+			t.Fatal("manifest has no role item")
+		})
+	}
+}

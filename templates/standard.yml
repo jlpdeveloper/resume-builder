@@ -13,29 +13,32 @@ margins:
   right: 16
 
 fonts:
-  regular: ResumeSans
-  bold: ResumeSans
-  italic: ResumeSans
-  boldItalic: ResumeSans
+  regular: Roboto
+  bold: Roboto
+  italic: Roboto
+  boldItalic: Roboto
 
 colors:
   text: "#263238"
   heading: "#1F4E79"
+  headline: "#1F4E79"
   link: "#0563C1"
   rule: "#8EAADB"
   background: "#FFFFFF"
 
 sizes:
-  name: 25
+  name: 27
+  headline: 12
   contact: 10
   heading: 11
-  roleTitle: 9.5
+  roleTitle: 10
   body: 9
   footer: 7.5
 
 spacing:
   line: 0.6
   section: 6
+  headlineGap: 1.5
   entryGap: 3.5
   impactGap: 0
   roleGap: 1.5
@@ -53,6 +56,7 @@ indent:
 
 headerLayout:
   align: left
+  headlineAlign: left
   compact: true
 
 footerLayout:

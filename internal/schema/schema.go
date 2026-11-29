@@ -243,9 +243,17 @@ type SkillSel struct {
 
 // ExpSel selects experience items by ID.
 type ExpSel struct {
-	Company string   `yaml:"company"`
-	Roles   []string `yaml:"roles,omitempty"`
-	Bullets []string `yaml:"bullets,omitempty"`
+	Company    string         `yaml:"company"`
+	Roles      []string       `yaml:"roles,omitempty"`
+	Bullets    []string       `yaml:"bullets,omitempty"`
+	RoleScopes []RoleScopeSel `yaml:"roleScopes,omitempty"`
+}
+
+// RoleScopeSel controls a selected profile role's scope in one resume.
+type RoleScopeSel struct {
+	ID           string  `yaml:"id"`
+	IncludeScope *bool   `yaml:"includeScope,omitempty"`
+	Scope        *string `yaml:"scope,omitempty"`
 }
 
 // Ref is a simple reference to a profile item by ID.
@@ -305,6 +313,7 @@ type FontConfig struct {
 type ColorConfig struct {
 	Text       string `yaml:"text"`
 	Heading    string `yaml:"heading"`
+	Headline   string `yaml:"headline,omitempty"`
 	Link       string `yaml:"link,omitempty"`
 	Rule       string `yaml:"rule,omitempty"`
 	Background string `yaml:"background,omitempty"`
@@ -313,6 +322,7 @@ type ColorConfig struct {
 // SizeConfig defines font sizes in points.
 type SizeConfig struct {
 	Name      float64 `yaml:"name"`
+	Headline  float64 `yaml:"headline,omitempty"`
 	Contact   float64 `yaml:"contact"`
 	Heading   float64 `yaml:"heading"`
 	RoleTitle float64 `yaml:"roleTitle"`
@@ -322,12 +332,13 @@ type SizeConfig struct {
 
 // SpacingConfig defines spacing values.
 type SpacingConfig struct {
-	Line      float64 `yaml:"line"`
-	Section   float64 `yaml:"section"`
-	EntryGap  float64 `yaml:"entryGap"`
-	ImpactGap float64 `yaml:"impactGap"`
-	RoleGap   float64 `yaml:"roleGap"`
-	BulletGap float64 `yaml:"bulletGap"`
+	Line        float64 `yaml:"line"`
+	Section     float64 `yaml:"section"`
+	HeadlineGap float64 `yaml:"headlineGap,omitempty"`
+	EntryGap    float64 `yaml:"entryGap"`
+	ImpactGap   float64 `yaml:"impactGap"`
+	RoleGap     float64 `yaml:"roleGap"`
+	BulletGap   float64 `yaml:"bulletGap"`
 }
 
 // HeadingConfig defines section heading style.
@@ -347,8 +358,9 @@ type IndentConfig struct {
 
 // HeaderLayout defines the header section layout.
 type HeaderLayout struct {
-	Align   string `yaml:"align,omitempty"`
-	Compact *bool  `yaml:"compact,omitempty"`
+	Align         string `yaml:"align,omitempty"`
+	HeadlineAlign string `yaml:"headlineAlign,omitempty"`
+	Compact       *bool  `yaml:"compact,omitempty"`
 }
 
 // FooterLayout defines the footer layout.
@@ -361,5 +373,6 @@ type FooterLayout struct {
 type PageBreakConfig struct {
 	KeepHeadingWithContent *bool `yaml:"keepHeadingWithContent,omitempty"`
 	KeepRoleWithAccomp     *bool `yaml:"keepRoleWithAccomplishment,omitempty"`
+	CompactCertifications  *bool `yaml:"compactCertifications,omitempty"`
 	PageLimit              int   `yaml:"pageLimit,omitempty"`
 }
