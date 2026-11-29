@@ -115,6 +115,44 @@ func TestInspect_ProjectAccomplishmentsAreFiltered(t *testing.T) {
 	t.Fatal("inspect report has no projects section")
 }
 
+func TestInspect_RoleScopeOverrideShowsResumeSource(t *testing.T) {
+	dir := t.TempDir()
+	writeInspectYAML(t, dir, "profile.yml",
+		"schema: resume/v1", "kind: profile", "id: p1",
+		"header:", "  name: Alex Example",
+		"employment:", "  - id: acme", "    name: Acme", "    roles:",
+		"      - id: role-1", "        title: Engineer", "        start: '2020'", "        scope: Owns the profile scope",
+	)
+	resumePath := writeInspectYAML(t, dir, "resume.yml",
+		"schema: resume/v1", "kind: resume", "id: r1", "profile: profile.yml",
+		"target:", "  company: Acme", "  role: Engineer",
+		"experience:", "  - company: acme", "    roles: [role-1]",
+		"    roleScopes:", "      - id: role-1", "        scope: Owns targeted delivery",
+		"sections: [experience]",
+	)
+
+	stdout := &bytes.Buffer{}
+	if code := Run([]string{resumePath}, stdout, &bytes.Buffer{}, false); code != 0 {
+		t.Fatalf("human inspect failed: %s", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "Owns targeted delivery") || !strings.Contains(stdout.String(), "Scope source: resume ("+resumePath+")") {
+		t.Errorf("human inspect did not attribute the inline scope to the resume: %s", stdout.String())
+	}
+
+	stdout.Reset()
+	if code := Run([]string{resumePath}, stdout, &bytes.Buffer{}, true); code != 0 {
+		t.Fatalf("JSON inspect failed: %s", stdout.String())
+	}
+	var report Report
+	if err := json.NewDecoder(stdout).Decode(&report); err != nil {
+		t.Fatal(err)
+	}
+	role := report.Sections[0].Items[0].Roles[0]
+	if role.Scope != "Owns targeted delivery" || role.Source.Kind != "profile" || role.ScopeSource.Kind != "resume" || role.ScopeSource.File != resumePath {
+		t.Errorf("JSON inspect has incorrect role/scope attribution: %+v", role)
+	}
+}
+
 func TestRun_HumanAndJSONOutput(t *testing.T) {
 	resumePath := makeInspectFixture(t)
 	stdout := &bytes.Buffer{}

@@ -100,6 +100,7 @@ type ResolvedRole struct {
 	Start           string
 	End             string
 	Scope           string
+	ScopeSource     string // "profile", "base", or "resume"
 	Accomplishments []string
 	Source          string // "profile" or "base"
 }
@@ -344,7 +345,7 @@ func resolveExperience(profile *schema.Profile, base *schema.Base, resume *schem
 		if base != nil && len(base.Employment) > 0 {
 			var result []ResolvedEmployer
 			for _, e := range base.Employment {
-				roles := makeResolvedRoles(e.Roles, "base")
+				roles := makeResolvedRoles(e.Roles, "base", nil)
 				result = append(result, ResolvedEmployer{
 					ID:       e.ID,
 					Name:     e.Name,
@@ -389,7 +390,7 @@ func resolveExperience(profile *schema.Profile, base *schema.Base, resume *schem
 		var roles []ResolvedRole
 		if len(sel.Roles) == 0 {
 			// No role filter: include all roles from profile.
-			roles = makeResolvedRoles(emp.Roles, "profile")
+			roles = makeResolvedRoles(emp.Roles, "profile", sel.RoleScopes)
 		} else {
 			// Select specific roles in the order specified by the resume.
 			roleMap := make(map[string]schema.Role)
@@ -411,15 +412,9 @@ func resolveExperience(profile *schema.Profile, base *schema.Base, resume *schem
 						}
 					}
 				}
-				roles = append(roles, ResolvedRole{
-					ID:              r.ID,
-					Title:           r.Title,
-					Start:           r.Start,
-					End:             r.End,
-					Scope:           r.Scope,
-					Accomplishments: accs,
-					Source:          "profile",
-				})
+				resolvedRole := makeResolvedRole(r, "profile", sel.RoleScopes)
+				resolvedRole.Accomplishments = accs
+				roles = append(roles, resolvedRole)
 			}
 		}
 
@@ -573,18 +568,37 @@ func resolvePageLimit(base *schema.Base, resume *schema.Resume, template *schema
 }
 
 // makeResolvedRoles converts profile roles to resolved roles.
-func makeResolvedRoles(roles []schema.Role, source string) []ResolvedRole {
+func makeResolvedRoles(roles []schema.Role, source string, scopeSelections []schema.RoleScopeSel) []ResolvedRole {
 	result := make([]ResolvedRole, 0, len(roles))
 	for _, r := range roles {
-		result = append(result, ResolvedRole{
-			ID:              r.ID,
-			Title:           r.Title,
-			Start:           r.Start,
-			End:             r.End,
-			Scope:           r.Scope,
-			Accomplishments: r.Accomplishments,
-			Source:          source,
-		})
+		result = append(result, makeResolvedRole(r, source, scopeSelections))
+	}
+	return result
+}
+
+func makeResolvedRole(role schema.Role, source string, scopeSelections []schema.RoleScopeSel) ResolvedRole {
+	result := ResolvedRole{
+		ID:              role.ID,
+		Title:           role.Title,
+		Start:           role.Start,
+		End:             role.End,
+		Scope:           role.Scope,
+		ScopeSource:     source,
+		Accomplishments: role.Accomplishments,
+		Source:          source,
+	}
+	for _, selection := range scopeSelections {
+		if selection.ID != role.ID {
+			continue
+		}
+		if selection.Scope != nil {
+			result.Scope = *selection.Scope
+			result.ScopeSource = "resume"
+		} else if selection.IncludeScope != nil && !*selection.IncludeScope {
+			result.Scope = ""
+			result.ScopeSource = "resume"
+		}
+		break
 	}
 	return result
 }
