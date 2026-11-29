@@ -81,6 +81,78 @@ func TestInspect_OrderedSectionsAndSources(t *testing.T) {
 	}
 }
 
+func TestInspect_ProjectAccomplishmentsAreFiltered(t *testing.T) {
+	dir := t.TempDir()
+	writeInspectYAML(t, dir, "profile.yml",
+		"schema: resume/v1", "kind: profile", "id: p1",
+		"header:", "  name: Alex Example",
+		"projects:", "  - id: service-atlas", "    name: Service Atlas",
+		"    accomplishments:", "      - Reduced onboarding time", "      - Improved reliability",
+	)
+	resumePath := writeInspectYAML(t, dir, "resume.yml",
+		"schema: resume/v1", "kind: resume", "id: r1", "profile: profile.yml",
+		"target:", "  company: Acme", "  role: Engineer",
+		"projects:", "  - id: service-atlas", "    bullets:", "      - Improved reliability",
+	)
+
+	report, err := Inspect(resumePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, section := range report.Sections {
+		if section.Name != "projects" {
+			continue
+		}
+		if len(section.Items) != 1 {
+			t.Fatalf("expected one project, got %+v", section.Items)
+		}
+		accomplishments, ok := section.Items[0].Details["accomplishments"].([]string)
+		if !ok || len(accomplishments) != 1 || accomplishments[0] != "Improved reliability" {
+			t.Fatalf("inspect did not reflect the project filter: %#v", section.Items[0].Details["accomplishments"])
+		}
+		return
+	}
+	t.Fatal("inspect report has no projects section")
+}
+
+func TestInspect_RoleScopeOverrideShowsResumeSource(t *testing.T) {
+	dir := t.TempDir()
+	writeInspectYAML(t, dir, "profile.yml",
+		"schema: resume/v1", "kind: profile", "id: p1",
+		"header:", "  name: Alex Example",
+		"employment:", "  - id: acme", "    name: Acme", "    roles:",
+		"      - id: role-1", "        title: Engineer", "        start: '2020'", "        scope: Owns the profile scope",
+	)
+	resumePath := writeInspectYAML(t, dir, "resume.yml",
+		"schema: resume/v1", "kind: resume", "id: r1", "profile: profile.yml",
+		"target:", "  company: Acme", "  role: Engineer",
+		"experience:", "  - company: acme", "    roles: [role-1]",
+		"    roleScopes:", "      - id: role-1", "        scope: Owns targeted delivery",
+		"sections: [experience]",
+	)
+
+	stdout := &bytes.Buffer{}
+	if code := Run([]string{resumePath}, stdout, &bytes.Buffer{}, false); code != 0 {
+		t.Fatalf("human inspect failed: %s", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "Owns targeted delivery") || !strings.Contains(stdout.String(), "Scope source: resume ("+resumePath+")") {
+		t.Errorf("human inspect did not attribute the inline scope to the resume: %s", stdout.String())
+	}
+
+	stdout.Reset()
+	if code := Run([]string{resumePath}, stdout, &bytes.Buffer{}, true); code != 0 {
+		t.Fatalf("JSON inspect failed: %s", stdout.String())
+	}
+	var report Report
+	if err := json.NewDecoder(stdout).Decode(&report); err != nil {
+		t.Fatal(err)
+	}
+	role := report.Sections[0].Items[0].Roles[0]
+	if role.Scope != "Owns targeted delivery" || role.Source.Kind != "profile" || role.ScopeSource.Kind != "resume" || role.ScopeSource.File != resumePath {
+		t.Errorf("JSON inspect has incorrect role/scope attribution: %+v", role)
+	}
+}
+
 func TestRun_HumanAndJSONOutput(t *testing.T) {
 	resumePath := makeInspectFixture(t)
 	stdout := &bytes.Buffer{}
@@ -90,6 +162,9 @@ func TestRun_HumanAndJSONOutput(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "1. Skills") || !strings.Contains(stdout.String(), "inherited") || !strings.Contains(stdout.String(), "profile.yml") || !strings.Contains(stdout.String(), "Phone: 555-0100") || !strings.Contains(stdout.String(), "date_earned: 2023-01") || !strings.Contains(stdout.String(), "Led engineering delivery and production ownership") {
 		t.Errorf("human output omitted order or provenance: %s", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "Engineer (January 2020–Present)") {
+		t.Errorf("human output did not format ongoing role dates: %s", stdout.String())
 	}
 
 	stdout.Reset()
@@ -105,6 +180,10 @@ func TestRun_HumanAndJSONOutput(t *testing.T) {
 	}
 	if report.Sections[3].Items[0].Roles[0].Scope != "Led engineering delivery and production ownership" {
 		t.Errorf("JSON report omitted role scope: %+v", report.Sections[3].Items[0].Roles[0])
+	}
+	role := report.Sections[3].Items[0].Roles[0]
+	if role.Start != "2020-01" || role.DateRange != "January 2020–Present" {
+		t.Errorf("JSON inspect should preserve source dates and include their display range: %+v", role)
 	}
 }
 

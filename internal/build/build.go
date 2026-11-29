@@ -47,14 +47,16 @@ type Target struct {
 
 // ManifestItem is one resolved content entry and its source file.
 type ManifestItem struct {
-	ID         string         `json:"id,omitempty"`
-	Kind       string         `json:"kind"`
-	Name       string         `json:"name,omitempty"`
-	Text       string         `json:"text,omitempty"`
-	Values     []string       `json:"values,omitempty"`
-	Details    map[string]any `json:"details,omitempty"`
-	SourceKind string         `json:"source_kind"`
-	SourceFile string         `json:"source_file"`
+	ID              string         `json:"id,omitempty"`
+	Kind            string         `json:"kind"`
+	Name            string         `json:"name,omitempty"`
+	Text            string         `json:"text,omitempty"`
+	Values          []string       `json:"values,omitempty"`
+	Details         map[string]any `json:"details,omitempty"`
+	SourceKind      string         `json:"source_kind"`
+	SourceFile      string         `json:"source_file"`
+	ScopeSourceKind string         `json:"scope_source_kind,omitempty"`
+	ScopeSourceFile string         `json:"scope_source_file,omitempty"`
 }
 
 // ManifestSection contains resolved items in output order.
@@ -431,9 +433,16 @@ func sectionItems(section string, resolved *resolve.Resolved) []ManifestItem {
 					roleText += "–" + role.End
 				}
 				roleText += ")"
-				items = append(items, manifestItem(role.ID, "role", roleText, "", nil, map[string]any{
-					"title": role.Title, "start": role.Start, "end": role.End,
-				}, role.Source, resolved))
+				scopeSource := role.ScopeSource
+				if scopeSource == "" {
+					scopeSource = role.Source
+				}
+				item := manifestItem(role.ID, "role", roleText, "", nil, map[string]any{
+					"title": role.Title, "start": role.Start, "end": role.End, "scope": role.Scope,
+				}, role.Source, resolved)
+				item.ScopeSourceKind = scopeSource
+				item.ScopeSourceFile = sourcePath(resolved, scopeSource)
+				items = append(items, item)
 				for i, accomplishment := range role.Accomplishments {
 					id := fmt.Sprintf("%s-%s-accomplishment-%d", employer.ID, role.ID, i+1)
 					items = append(items, manifestItem(id, "accomplishment", "", accomplishment, nil, nil, role.Source, resolved))

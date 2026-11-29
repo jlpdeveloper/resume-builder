@@ -394,6 +394,48 @@ func validateResumeReferences(result *Result, doc *resolve.Document, resume *sch
 		if len(selection.Roles) == 0 {
 			selectedRoles = employer.Roles
 		}
+		selectedRoleIDs := make(map[string]bool, len(selectedRoles))
+		for _, role := range selectedRoles {
+			selectedRoleIDs[role.ID] = true
+		}
+		seenScopeRoles := make(map[string]bool, len(selection.RoleScopes))
+		for j, scopeSelection := range selection.RoleScopes {
+			field := fmt.Sprintf("experience[%d].roleScopes[%d]", i, j)
+			if strings.TrimSpace(scopeSelection.ID) == "" {
+				addError(result, doc, field+".id", "role id is required for a scope control")
+				continue
+			}
+			if seenScopeRoles[scopeSelection.ID] {
+				addError(result, doc, field+".id", fmt.Sprintf("duplicate scope control for role %q", scopeSelection.ID))
+				continue
+			}
+			seenScopeRoles[scopeSelection.ID] = true
+
+			knownRole := false
+			for _, role := range employer.Roles {
+				if role.ID == scopeSelection.ID {
+					knownRole = true
+					break
+				}
+			}
+			if !knownRole {
+				addError(result, doc, field+".id", fmt.Sprintf("unknown role id %q for company %q", scopeSelection.ID, selection.Company))
+				continue
+			}
+			if !selectedRoleIDs[scopeSelection.ID] {
+				addError(result, doc, field+".id", fmt.Sprintf("scope control refers to unselected role %q", scopeSelection.ID))
+				continue
+			}
+			if scopeSelection.IncludeScope == nil && scopeSelection.Scope == nil {
+				addError(result, doc, field, "must specify includeScope or scope")
+			}
+			if scopeSelection.Scope != nil && strings.TrimSpace(*scopeSelection.Scope) == "" {
+				addError(result, doc, field+".scope", "scope override must not be empty")
+			}
+			if scopeSelection.IncludeScope != nil && scopeSelection.Scope != nil {
+				addError(result, doc, field, "scope and includeScope cannot be combined")
+			}
+		}
 		for _, bullet := range selection.Bullets {
 			found := false
 			for _, role := range selectedRoles {
@@ -405,6 +447,19 @@ func validateResumeReferences(result *Result, doc *resolve.Document, resume *sch
 		}
 	}
 	checkRefs(result, doc, "projects", resume.Projects, func(ref schema.Ref) string { return ref.ID }, func(ref schema.Ref) bool { return hasProject(profile, ref.ID) })
+	for i, selection := range resume.Projects {
+		for _, project := range profile.Projects {
+			if project.ID != selection.ID {
+				continue
+			}
+			for _, bullet := range selection.Bullets {
+				if !contains(project.Accomplishments, bullet) {
+					addError(result, doc, fmt.Sprintf("projects[%d].bullets", i), fmt.Sprintf("unknown accomplishment selection for project %q", selection.ID))
+				}
+			}
+			break
+		}
+	}
 	checkRefs(result, doc, "education", resume.Education, func(ref schema.Ref) string { return ref.ID }, func(ref schema.Ref) bool { return hasEducation(profile, ref.ID) })
 	checkRefs(result, doc, "certifications", resume.Certs, func(ref schema.Ref) string { return ref.ID }, func(ref schema.Ref) bool { return hasCert(profile, ref.ID) })
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jlpdeveloper/resume-builder/internal/datefmt"
 	"github.com/jlpdeveloper/resume-builder/internal/resolve"
 	"github.com/jlpdeveloper/resume-builder/internal/schema"
 	resumeTemplate "github.com/jlpdeveloper/resume-builder/internal/template"
@@ -31,13 +32,9 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	pdftypes "github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"github.com/phpdave11/gofpdf"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/gofont/gobolditalic"
-	"golang.org/x/image/font/gofont/goitalic"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
-const defaultFontFamily = "ResumeSans"
+const defaultFontFamily = "Roboto"
 
 // gofpdf writes font catalogs in map order unless sorting is enabled.
 func init() {
@@ -63,15 +60,17 @@ type Warning struct {
 }
 
 type renderer struct {
-	template                                      schema.Template
-	regular, bold, italic, boldItalic             string
-	textColor, headingColor, linkColor, ruleColor *props.Color
-	nameSize, contactSize, headingSize, roleSize  float64
-	bodySize, footerSize                          float64
-	headingAlign                                  align.Type
-	expectedText                                  []string
-	repeatedFooterName                            string
-	headerLinkRects                               []headerLinkRect
+	template                                    schema.Template
+	regular, bold, italic, boldItalic           string
+	textColor, headingColor, headlineColor      *props.Color
+	linkColor, ruleColor                        *props.Color
+	nameSize, headlineSize, contactSize         float64
+	headingSize, roleSize, bodySize, footerSize float64
+	headlineGap                                 float64
+	headingAlign, headlineAlign                 align.Type
+	expectedText                                []string
+	repeatedFooterName                          string
+	headerLinkRects                             []headerLinkRect
 }
 
 type itemBlock struct {
@@ -369,9 +368,11 @@ func newRenderer(template *schema.Template) *renderer {
 	r.boldItalic = nonEmpty(fonts.BoldIt, r.bold)
 	r.textColor = parseColor(r.template.Colors.Text, &props.Color{Red: 35, Green: 40, Blue: 48})
 	r.headingColor = parseColor(r.template.Colors.Heading, &props.Color{Red: 31, Green: 78, Blue: 121})
+	r.headlineColor = parseColor(r.template.Colors.Headline, r.headingColor)
 	r.linkColor = parseColor(r.template.Colors.Link, &props.Color{Red: 31, Green: 78, Blue: 121})
 	r.ruleColor = parseColor(r.template.Colors.Rule, r.headingColor)
 	r.nameSize = positive(r.template.Sizes.Name, 20)
+	r.headlineSize = positive(r.template.Sizes.Headline, 12)
 	r.contactSize = positive(r.template.Sizes.Contact, 8)
 	r.headingSize = positive(r.template.Sizes.Heading, 12)
 	r.roleSize = positive(r.template.Sizes.RoleTitle, 10)
@@ -384,15 +385,44 @@ func newRenderer(template *schema.Template) *renderer {
 	case "right":
 		r.headingAlign = align.Right
 	}
+	r.headlineAlign = r.headingAlign
+	switch strings.ToLower(r.template.Header.HeadlineAlign) {
+	case "left":
+		r.headlineAlign = align.Left
+	case "center":
+		r.headlineAlign = align.Center
+	case "right":
+		r.headlineAlign = align.Right
+	}
+	r.headlineGap = r.template.Spacing.HeadlineGap
+	if template == nil {
+		r.headlineGap = 1.5
+	}
 	return r
 }
 
 func embeddedFonts(r *renderer) ([]entity.CustomFont, error) {
+	regular, ok := fontFamily(r.regular)
+	if !ok {
+		return nil, fmt.Errorf("unsupported font family %q", r.regular)
+	}
+	bold, ok := fontFamily(r.bold)
+	if !ok {
+		return nil, fmt.Errorf("unsupported font family %q", r.bold)
+	}
+	italic, ok := fontFamily(r.italic)
+	if !ok {
+		return nil, fmt.Errorf("unsupported font family %q", r.italic)
+	}
+	boldItalic, ok := fontFamily(r.boldItalic)
+	if !ok {
+		return nil, fmt.Errorf("unsupported font family %q", r.boldItalic)
+	}
 	repository := fontrepository.New()
-	repository.AddUTF8FontFromBytes(r.regular, fontstyle.Normal, goregular.TTF)
-	repository.AddUTF8FontFromBytes(r.bold, fontstyle.Bold, gobold.TTF)
-	repository.AddUTF8FontFromBytes(r.italic, fontstyle.Italic, goitalic.TTF)
-	repository.AddUTF8FontFromBytes(r.boldItalic, fontstyle.BoldItalic, gobolditalic.TTF)
+	repository.AddUTF8FontFromBytes(r.regular, fontstyle.Normal, regular.regular)
+	repository.AddUTF8FontFromBytes(r.bold, fontstyle.Bold, bold.bold)
+	repository.AddUTF8FontFromBytes(r.italic, fontstyle.Italic, italic.italic)
+	repository.AddUTF8FontFromBytes(r.boldItalic, fontstyle.BoldItalic, boldItalic.boldItalic)
 	fonts, err := repository.Load()
 	if err != nil {
 		return nil, err
@@ -441,7 +471,15 @@ func isPDFWhitespace(value byte) bool {
 func (r *renderer) renderHeader(m core.Maroto, resolved *resolve.Resolved) {
 	black := &props.Color{Red: 0, Green: 0, Blue: 0}
 	m.AddRows(row.New(13).Add(col.New(12).Add(r.textWithColor(resolved.Header.Name, r.bold, fontstyle.Bold, r.nameSize, align.Left, 0, 0, 0, black))))
-	addHeaderSpacer(m, 1)
+	if strings.TrimSpace(resolved.Headline) != "" {
+		addHeaderSpacer(m, 1)
+		m.AddAutoRow(col.New(12).Add(r.textWithColor(
+			resolved.Headline, r.regular, fontstyle.Normal, r.headlineSize, r.headlineAlign, 0, 0, 0, r.headlineColor,
+		)))
+		addHeaderSpacer(m, r.headlineGap)
+	} else {
+		addHeaderSpacer(m, 1)
+	}
 
 	contact := joinNonEmpty(" · ", resolved.Header.Phone, resolved.Header.Email, resolved.Header.Location)
 	profiles := make([]string, 0, 2+len(resolved.Header.Portfolio))
@@ -532,8 +570,15 @@ func (r *renderer) measureHeaderLinks(value string, startX, startY float64, font
 
 func headerTextMetrics(font props.Font) *gofpdf.Fpdf {
 	pdf := gofpdf.New("P", "mm", "Letter", "")
-	pdf.AddUTF8FontFromBytes(font.Family, "", goregular.TTF)
-	pdf.SetFont(font.Family, "", font.Size)
+	faces, ok := fontFamily(font.Family)
+	if !ok {
+		faces, _ = fontFamily(defaultFontFamily)
+	}
+	pdf.AddUTF8FontFromBytes(font.Family, "", faces.regular)
+	pdf.AddUTF8FontFromBytes(font.Family, "B", faces.bold)
+	pdf.AddUTF8FontFromBytes(font.Family, "I", faces.italic)
+	pdf.AddUTF8FontFromBytes(font.Family, "BI", faces.boldItalic)
+	pdf.SetFont(font.Family, string(font.Style), font.Size)
 	return pdf
 }
 
@@ -618,6 +663,7 @@ func (r *renderer) sectionBlocks(section string, resolved *resolve.Resolved) []i
 			blocks = append(blocks, block)
 		}
 	case "certifications":
+		compact := boolValue(r.template.PageBreaks.CompactCertifications, false)
 		for _, cert := range resolved.Certs {
 			var name core.Component
 			if cert.CredentialURL != "" {
@@ -625,12 +671,16 @@ func (r *renderer) sectionBlocks(section string, resolved *resolve.Resolved) []i
 			} else {
 				name = r.text(cert.Name, r.bold, fontstyle.Bold, r.bodySize, align.Left, 0, 0)
 			}
-			block := itemBlock{first: []core.Component{
-				name,
-				r.text(cert.Issuer, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0),
-			}}
-			if detail := joinNonEmpty(" · ", cert.DateEarned, cert.Expiration); detail != "" {
-				block.rest = append(block.rest, []core.Component{r.text(detail, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0)})
+			block := itemBlock{first: []core.Component{name}}
+			if compact {
+				if details := joinNonEmpty(" · ", cert.Issuer, cert.DateEarned, cert.Expiration); details != "" {
+					block.rest = append(block.rest, []core.Component{r.text(details, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0)})
+				}
+			} else {
+				block.first = append(block.first, r.text(cert.Issuer, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0))
+				if detail := joinNonEmpty(" · ", cert.DateEarned, cert.Expiration); detail != "" {
+					block.rest = append(block.rest, []core.Component{r.text(detail, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0)})
+				}
 			}
 			blocks = append(blocks, block)
 		}
@@ -653,11 +703,8 @@ func (r *renderer) experienceBlock(employer resolve.ResolvedEmployer) itemBlock 
 	keepRoleWithAccomplishment := boolValue(r.template.PageBreaks.KeepRoleWithAccomp, true)
 	for roleIndex, role := range employer.Roles {
 		roleTitle := role.Title
-		if role.Start != "" {
-			roleTitle += " · " + role.Start
-		}
-		if role.End != "" {
-			roleTitle += "–" + role.End
+		if dateRange := datefmt.RoleDateRange(role.Start, role.End); dateRange != "" {
+			roleTitle += " · " + dateRange
 		}
 		roleComponent := r.text(roleTitle, r.bold, fontstyle.Bold, r.roleSize, align.Left, r.template.Indent.Role, r.template.Spacing.RoleGap)
 		var scopeComponents []core.Component

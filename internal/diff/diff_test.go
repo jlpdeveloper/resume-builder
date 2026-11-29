@@ -70,6 +70,37 @@ func TestCompare_IdenticalResumes(t *testing.T) {
 	}
 }
 
+func TestCompare_ReportsFilteredProjectAccomplishments(t *testing.T) {
+	dir := t.TempDir()
+	writeDiffYAML(t, dir, "profile.yml",
+		"schema: resume/v1", "kind: profile", "id: p1",
+		"header:", "  name: Alex Example",
+		"projects:", "  - id: service-atlas", "    name: Service Atlas",
+		"    accomplishments:", "      - Reduced onboarding time", "      - Improved reliability",
+	)
+	writeResume := func(name, bullet string) string {
+		return writeDiffYAML(t, dir, name,
+			"schema: resume/v1", "kind: resume", "id: "+name, "profile: profile.yml",
+			"target:", "  company: Acme", "  role: Engineer",
+			"projects:", "  - id: service-atlas", "    bullets:", "      - "+bullet,
+		)
+	}
+	left := writeResume("left.yml", "Reduced onboarding time")
+	right := writeResume("right.yml", "Improved reliability")
+
+	result, err := Compare(left, right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range result.Changes {
+		if change.Section == "projects" && change.Kind == "project-accomplishment" && change.Field == "text" &&
+			change.Before == "Reduced onboarding time" && change.After == "Improved reliability" {
+			return
+		}
+	}
+	t.Fatalf("diff did not reflect the project accomplishment selection: %+v", result.Changes)
+}
+
 func TestCompare_ReportsMetadataContentAndOrdering(t *testing.T) {
 	_, writeResume := diffFixture(t)
 	left := writeResume("left.yml", "Acme", "", 0, "A useful summary.", "Built a service", []string{"summary", "experience", "skills"})
