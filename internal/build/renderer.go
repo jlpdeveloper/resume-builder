@@ -756,10 +756,10 @@ func (r *renderer) projectBlock(project schema.Project) itemBlock {
 		block.first = append(block.first, r.text(project.Role, r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0))
 	}
 	if project.Tech != "" {
-		block.rest = append(block.rest, []core.Component{r.text(project.Tech, r.italic, fontstyle.Italic, r.bodySize, align.Left, 0, 0)})
+		block.first = append(block.first, r.text(project.Tech, r.italic, fontstyle.Italic, r.bodySize, align.Left, 0, 0))
 	}
 	if project.Start != "" || project.End != "" {
-		block.rest = append(block.rest, []core.Component{r.text(joinNonEmpty("–", project.Start, project.End), r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0)})
+		block.first = append(block.first, r.text(joinNonEmpty("–", project.Start, project.End), r.regular, fontstyle.Normal, r.bodySize, align.Left, 0, 0))
 	}
 	for index, accomplishment := range project.Accomplishments {
 		bullet := r.bullet(accomplishment, r.template.Indent.Accomp)
