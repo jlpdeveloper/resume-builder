@@ -593,6 +593,66 @@ func TestRender_TextComponentsDoNotOverlap(t *testing.T) {
 	}
 }
 
+func TestRender_ProjectMetadataPrecedesAccomplishmentsAcrossPageBreak(t *testing.T) {
+	resolved := &resolve.Resolved{
+		Header:   schema.Header{Name: "Alex Example"},
+		Sections: []string{"impact", "projects"},
+		Impact:   make([]resolve.ResolvedImpact, 59),
+		Projects: []schema.Project{{
+			ID: "service-atlas", Name: "Service Atlas", Role: "Creator & Maintainer",
+			Tech: "Go, Neo4j, Python, Nuxt, Vue, Docker, REST APIs, MCP", Start: "2024", End: "2025",
+			Accomplishments: []string{"First accomplishment", "Second accomplishment"},
+		}},
+	}
+	for i := range resolved.Impact {
+		resolved.Impact[i] = resolve.ResolvedImpact{
+			ID: fmt.Sprintf("impact-%d", i+1), Text: fmt.Sprintf("Impact statement %02d demonstrates sustainable production improvements.", i+1),
+		}
+	}
+
+	result, err := Render(resolved, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.PageCount < 2 {
+		t.Fatalf("expected the sample to cross a page boundary, got %d page(s)", result.PageCount)
+	}
+
+	pages := extractPages(t, result.PDF)
+	if pageContaining(pages, "Impact statement 59") != 1 {
+		t.Fatalf("expected the last impact to finish on page 1: %v", pages)
+	}
+	projectPage := pageContaining(pages, "Service Atlas")
+	if projectPage != 2 {
+		t.Fatalf("expected project near the first page boundary, found it on page %d of %d", projectPage, len(pages))
+	}
+	pageText := pages[projectPage-1]
+	for _, want := range []string{
+		"PROJECTS", "Service Atlas", "Creator & Maintainer", "Go, Neo4j, Python, Nuxt, Vue, Docker, REST APIs, MCP",
+		"2024–2025", "First accomplishment",
+	} {
+		if !strings.Contains(pageText, want) {
+			t.Errorf("project lead-in text %q should stay with the project heading on page %d: %s", want, projectPage, pageText)
+		}
+	}
+	visibleText := strings.Join(pages, "\n")
+	orderedText := []string{
+		"Service Atlas", "Creator & Maintainer", "Go, Neo4j, Python, Nuxt, Vue, Docker, REST APIs, MCP",
+		"2024–2025", "First accomplishment", "Second accomplishment",
+	}
+	previousIndex := -1
+	for _, want := range orderedText {
+		index := strings.Index(visibleText, want)
+		if index < 0 {
+			t.Fatalf("PDF text does not contain %q: %s", want, visibleText)
+		}
+		if index <= previousIndex {
+			t.Errorf("project text is out of order across pages: %q appears before the previous project text", want)
+		}
+		previousIndex = index
+	}
+}
+
 func TestRender_RoleDatesUseReadableConsistentFormatting(t *testing.T) {
 	standard, err := resumeTemplate.Standard()
 	if err != nil {
